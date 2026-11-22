@@ -926,26 +926,41 @@ function FastStart({ data, onStart, onCancel, early }) {
   const crew = (data.groups || []).filter((g) => !g.lost && (g.scopes?.fast ?? DEFAULT_SCOPES.fast));
   const [ago, setAgo] = useState(0);   // hours since the last meal
   const [exact, setExact] = useState(early ? Date.now() - 10 * 36e5 : null);   // or an exact time
+  const [picking, setPicking] = useState(!!early);
+  const [step, setStep] = useState(1);   // 1 when did you last eat, 2 confirm
+  const startMs = exact || Date.now() - ago * 36e5;
   return (
-    <div className="glass pad stack">
-      <h2>{early ? "Start a fast you forgot to start" : "You're about to start a fast"}</h2>
-      <p className="small">{early ? <>Set the time you <strong>stopped eating</strong>. The clock will count from then and keep running, so you're current right away.</> : <>A fast means <strong>no food</strong> until you end it. Water is fine. The clock starts when you tap Start.</>}</p>
-      <div>
-        <label>When did you last eat?</label>
-        <div className="chips">{[[0, "Just now"], [2, "2h ago"], [4, "4h ago"], [8, "8h ago"]].map(([v, l]) => (
-          <button key={v} className={!exact && ago === v ? "chip on" : "chip"} onClick={() => { setExact(null); setAgo(v); }}>{l}</button>))}
-          <button className={exact ? "chip on" : "chip"} onClick={() => setExact(exact ? null : Date.now() - 36e5)}>Pick a time</button></div>
-        {exact && <TimeField label="I stopped eating at" ms={exact} onChange={setExact} max={Date.now()} />}
-        {exact && checkFastStart(exact) && <p className="alert">{checkFastStart(exact)}</p>}
-      </div>
-      <p className="small">{crew.length
-        ? <>Your crew ({crew.map((g) => g.name).join(", ")}) will see that you're fasting and for how long. At 24 hours, and every 12 hours after, you'll be asked to confirm you're still going, and friends can check on you. Change this under Crew → sharing.</>
-        : "Nobody else sees your fast. Sharing only happens if you join a crew and leave fasting switched on."}</p>
-      <p className="dim tiny">Skip it if you're pregnant or nursing, have a history of disordered eating, take diabetes or blood-pressure medication, or just don't feel right. If you feel dizzy, faint or unwell, end it and eat. A longer fast never scores higher.</p>
-      <div className="rowbtns">
+    <div className="steps fadein">
+      {step === 1 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">1</span>{early ? "When did you stop eating?" : "When did you last eat?"}</div>
+        <p className="small">{early ? <>The clock will count from that time and keep running, so you're current right away.</> : <>A fast means <strong>no food</strong> until you end it. Water is fine.</>}</p>
+        {!picking && <div className="optlist">
+          {[[0, "Just now"], [2, "2 hours ago"], [4, "4 hours ago"], [8, "8 hours ago"]].map(([v, l]) => (
+            <button key={v} className="bigopt" onClick={() => { setExact(null); setAgo(v); setStep(2); }}>{l}</button>))}
+          <button className="bigopt" onClick={() => { setExact(Date.now() - 36e5); setPicking(true); }}>Pick a time</button>
+        </div>}
+        {picking && <>
+          <TimeField label="I stopped eating at" ms={exact || Date.now() - 36e5} onChange={setExact} max={Date.now()} />
+          {exact && checkFastStart(exact) && <p className="alert">{checkFastStart(exact)}</p>}
+          <div className="rowbtns">
+            {!early && <button className="btn ghost wide" onClick={() => { setPicking(false); setExact(null); }}>Back</button>}
+            <button className="btn solid wide" disabled={!exact || !!checkFastStart(exact)} onClick={() => setStep(2)}>Next</button>
+          </div>
+        </>}
         <button className="btn ghost wide" onClick={onCancel}>Not now</button>
-        <button className="btn solid wide" disabled={!!exact && !!checkFastStart(exact)} onClick={() => onStart(exact || Date.now() - ago * 36e5)}>Start fast</button>
-      </div>
+      </div>}
+      {step === 2 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">2</span>Ready to start?</div>
+        <p className="small">Your fast starts counting from <strong>{fmtWhen(startMs)}</strong>.</p>
+        <p className="small">{crew.length
+          ? <>Your crew ({crew.map((g) => g.name).join(", ")}) will see that you're fasting and for how long. At 24 hours, and every 12 hours after, you'll be asked to confirm you're still going. Change this under Crew → sharing.</>
+          : "Nobody else sees your fast. Sharing only happens if you join a crew and leave fasting switched on."}</p>
+        <p className="dim tiny">Skip it if you're pregnant or nursing, have a history of disordered eating, take diabetes or blood-pressure medication, or just don't feel right. If you feel dizzy, faint or unwell, end it and eat. A longer fast never scores higher.</p>
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+          <button className="btn solid wide" disabled={!!exact && !!checkFastStart(exact)} onClick={() => onStart(startMs)}>Start fast</button>
+        </div>
+      </div>}
     </div>
   );
 }
@@ -1225,6 +1240,27 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       {home && isToday && <NextStep data={data} day={day} left={left} proteinLeft={targets.protein - t.p} />}
       {!home && isToday && !PRO && <GamesPanel />}
       {!home && data.cycle?.on && data.cycle.start && data.profile?.sex === "female" && <CycleCard cycle={data.cycle} dayId={dayId} />}
+      {home && <div className="glass pad">
+        <div className="fuelhead">
+          <div>
+            <div className="bignum" style={{ color: left < 0 ? C.bad : "#fff" }}>{Math.round(shownLeft).toLocaleString()}</div>
+            <div className="dim tiny">{left < 0 ? H("over the limit, foul trouble", "calories over budget") : H("calories left in the game", "calories left today")}</div>
+          </div>
+          <div className="right dim tiny">
+            <div>{t.cal.toLocaleString()} eaten</div>
+            <div>{targets.calories.toLocaleString()} budget{targets.earned ? ` +${targets.earned}` : ""}</div>
+          </div>
+        </div>
+        <div className="fuel">
+          {day.foods.map((f) => <div key={f.id} style={{ width: `${(f.calories / Math.max(targets.calories, t.cal)) * 100}%`, background: MEAL_COLOR[f.meal], boxShadow: `0 0 10px ${MEAL_COLOR[f.meal]}88` }} />)}
+          {t.cal > targets.calories && <div className="overtick" style={{ left: `${(targets.calories / t.cal) * 100}%` }} />}
+        </div>
+        <div className="bars">
+          <Bar label="Protein" have={t.p} want={targets.protein} color={C.protein} />
+        </div>
+      </div>}
+
+      {home && panel && <button className="backtoday" onClick={() => setPanel(null)}><ChevronLeft size={18} /> Back to Today</button>}
       {home && panel === "fast" && fastTile && <div className="fadein">
       {fastOn && fast && (() => {
         const cs = fastConfirmState(fast.start, fast.confirmedAt, now);
@@ -1308,27 +1344,6 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       </div>}
 
       {home && <>
-      <div className="glass pad">
-        <div className="fuelhead">
-          <div>
-            <div className="bignum" style={{ color: left < 0 ? C.bad : "#fff" }}>{Math.round(shownLeft).toLocaleString()}</div>
-            <div className="dim tiny">{left < 0 ? H("over the limit, foul trouble", "calories over budget") : H("calories left in the game", "calories left today")}</div>
-          </div>
-          <div className="right dim tiny">
-            <div>{t.cal.toLocaleString()} eaten</div>
-            <div>{targets.calories.toLocaleString()} budget{targets.earned ? ` +${targets.earned}` : ""}</div>
-          </div>
-        </div>
-        <div className="fuel">
-          {day.foods.map((f) => <div key={f.id} style={{ width: `${(f.calories / Math.max(targets.calories, t.cal)) * 100}%`, background: MEAL_COLOR[f.meal], boxShadow: `0 0 10px ${MEAL_COLOR[f.meal]}88` }} />)}
-          {t.cal > targets.calories && <div className="overtick" style={{ left: `${(targets.calories / t.cal) * 100}%` }} />}
-        </div>
-        <div className="bars">
-          <Bar label="Protein" have={t.p} want={targets.protein} color={C.protein} />
-        </div>
-      </div>
-
-      {panel && <button className="backtoday" onClick={() => setPanel(null)}><ChevronLeft size={18} /> Back to Today</button>}
       {!panel && <div className="actq">What are you doing?</div>}
       {!panel && <div className="actgrid">
         <button className={panel === "meal" ? "acttile on" : "acttile"} onClick={() => pick("meal")}>
@@ -1351,10 +1366,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
           pop({ calories: items.reduce((a, f) => a + (+f.calories || 0), 0), protein: items.reduce((a, f) => a + (+f.protein || 0), 0) });
         }} />}
       {panel === "workout" && <div className="stack fadein">
-        <div className="glass pad">
-          <WorkoutLog day={day} dayId={dayId} updateDay={updateDay} setData={setData} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} />
-        </div>
-        <LiftLog {...{ data, setData, dayId, day, updateDay }} />
+        <WorkoutWizard day={day} dayId={dayId} updateDay={updateDay} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} onDone={() => setPanel(null)} data={data} setData={setData} />
       </div>}
       {panel === "water" && <div className="fadein">{waterBox}</div>}
       </>}
@@ -3786,6 +3798,8 @@ function RoadTab({ data, setData, targets, day, updateDay, dayId, setDayId }) {
   const [logged, setLogged] = useState({});
   const [saved, setSaved] = useState({});
   const [ai, setAi] = useState(false);
+  const [rstep, setRstep] = useState(1);   // 1 where, 2 pick an order, 3 make it yours
+  const [sel, setSel] = useState(null);
   const orders = data.orders || [];
   const [q, setQ] = useState("");
   const [qOpen, setQOpen] = useState(false);
@@ -3797,117 +3811,132 @@ function RoadTab({ data, setData, targets, day, updateDay, dayId, setDayId }) {
   const picks = roadPicks(slot, remainCal, remainP, data.profile, chain, more ? 40 : 8, sort);
   const hasMore = !more && roadPicks(slot, remainCal, remainP, data.profile, chain, 40, sort).length > 8;
   const mapsUrl = (c) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c === "Gas station or store" ? "gas station near me" : `${c} near me`)}`;
+  const allPicks = useMemo(() => roadPicks(slot, remainCal, remainP, data.profile, chain, 40, sort), [slot, remainCal, remainP, data.profile, chain, sort]);
+  const selected = sel ? allPicks.find((x) => x.chain + x.name === sel) : null;
+  const leftLine = `${Math.max(0, Math.round(remainCal)).toLocaleString()} cal · ${Math.max(0, Math.round(remainP))}g protein left`;
+  const goPlace = (c) => { pickChain(c); setRstep(2); };
+  const logOrder = (m0, key) => {
+    const ids = edits[key] || [], f = portion[key] || 1;
+    const mm = applyParts(m0, ids), m = scaleOrder(mm, f), label = partsLabel(m0, ids);
+    logToday({ meal: slot, name: `${label}${f !== 1 ? ` (${PORTIONS.find((p) => p[0] === f)[1]} portion)` : ""} (${m0.chain})`, calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat });
+    setLogged((x) => ({ ...x, [key]: true }));
+  };
   return (
     <>
-      <div className="glass pad stack">
-        <div className="row"><h2>What's left {today === dayKey() ? "today" : "that day"}</h2><span className="dim tiny">{Math.max(0, Math.round(remainCal)).toLocaleString()} cal · {Math.max(0, Math.round(remainP))}g protein left</span></div>
-        <p className="dim small">Stopping for food on the road? These are the best orders for what you have left today. Tap Eat this to log it.</p>
-        <div className="chips">{MEALS.map((m) => <button key={m} className={slot === m ? "chip on" : "chip"} onClick={() => { setSlot(m); setMore(false); }}>{m}</button>)}</div>
-        <label>Sort by</label>
-        <div className="chips">{[["", "Best match"], ["protein", "Most protein"], ["calories", "Fewest calories"], ["ratio", "Best protein per calorie"]].map(([k, l]) => (
-          <button key={k} className={sort === k ? "chip on" : "chip"} onClick={() => { setSort(k); setMore(false); }}>{l}</button>))}</div>
-        <label>Where are you going?</label>
-        <div style={{ position: "relative" }}>
-          <input type="search" value={q} placeholder="Search restaurants (Subway, Chipotle, gas station…)" autoComplete="off" enterKeyHint="search"
-            onFocus={() => setQOpen(true)} onBlur={() => setTimeout(() => setQOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setQOpen(true); }}
-            onKeyDown={(e) => { if (e.key === "Enter" && found[0]) pickChain(found[0]); }} />
-          {qOpen && (
-            <div className="dropdown" style={{ marginTop: 6 }}>
-              {q.trim() ? (found.length ? found.map((c) => <button key={c} className="dd-row" onMouseDown={(e) => e.preventDefault()} onClick={() => pickChain(c)}><span>{c}</span>{visits[c] ? <span className="dim tiny">{visits[c]} visit{visits[c] > 1 ? "s" : ""}</span> : null}</button>)
-                : <div className="dim small" style={{ padding: 12 }}>Not in our list yet. Try "Gas station or store" for a quick-stop pick, or use "Ask the coach for a custom order" below.</div>)
-              : <>
-                {groups.mine.length > 0 && <div className="dim tiny" style={{ padding: "8px 12px 2px" }}>Your most visited</div>}
-                {groups.mine.map((c) => <button key={c} className="dd-row" onMouseDown={(e) => e.preventDefault()} onClick={() => pickChain(c)}><span>{c}</span><span className="dim tiny">{visits[c]} visit{visits[c] > 1 ? "s" : ""}</span></button>)}
-                <div className="dim tiny" style={{ padding: "8px 12px 2px" }}>Popular</div>
-                {groups.popular.map((c) => <button key={c} className="dd-row" onMouseDown={(e) => e.preventDefault()} onClick={() => pickChain(c)}><span>{c}</span></button>)}
-              </>}
-            </div>
-          )}
-        </div>
-        {chain && <div className="row"><span className="small">Showing only <b>{chain}</b></span><button className="chip" onClick={() => { setChain(""); setQ(""); setMore(false); }}>Show all places</button></div>}
-        <label>Or browse by place <span className="dim tiny">(swipe for more)</span></label>
-        <div className="chips" style={{ flexWrap: "nowrap", overflowX: "auto", paddingBottom: 6, WebkitOverflowScrolling: "touch" }}>
-          <button className={!chain ? "chip on" : "chip"} style={{ flex: "none" }} onClick={() => { setChain(""); setQ(""); setMore(false); }}>All</button>
-          {ROAD_CHAINS.map((c) => <button key={c} style={{ flex: "none", whiteSpace: "nowrap" }} className={chain === c ? "chip on" : "chip"} onClick={() => { setChain(chain === c ? "" : c); setQ(chain === c ? "" : c); setMore(false); }}>{c}</button>)}
-        </div>
-        {chain && <a className="btn ghost wide" style={{ textAlign: "center", textDecoration: "none" }} href={mapsUrl(chain)} target="_blank" rel="noreferrer">Open the nearest {chain === "Gas station or store" ? "gas station" : chain} in Maps</a>}
-      </div>
+      <div className="glass pad row"><strong>What's left {today === dayKey() ? "today" : "that day"}</strong><span className="dim tiny">{leftLine}</span></div>
 
-      {orders.length > 0 && (
-        <div className="glass">
-          <div className="mealhead">Your saved orders</div>
-          {orders.map((o) => (
-            <div key={o.id} className="dish">
-              <div className="row gap"><div><div className="dishname">{o.name}</div>{o.where && <div className="dim tiny">{o.where}</div>}</div>
-                <span className="mono" style={{ color: C.cal }}>{o.calories}</span></div>
-              <span className="dim tiny">{o.protein}p · {o.carbs}c · {o.fat}f</span>
-              <div className="rowbtns">
-                <button className="btn solid wide" onClick={() => logToday({ meal: slot, name: `${o.name}${o.where ? ` (${o.where})` : ""}`, calories: o.calories, protein: o.protein, carbs: o.carbs, fat: o.fat })}>Eat this</button>
-                <button className="btn ghost" aria-label="Remove saved order" onClick={() => setData((d) => ({ ...d, orders: (d.orders || []).filter((x) => x.id !== o.id), deleted: tombstone(d, "order:" + o.id) }))}>Remove</button>
-              </div>
+      {rstep === 1 && !ai && (
+        <div className="steps fadein">
+          <div className="stepbox">
+            <div className="steptitle"><span className="stepnum">1</span>Where are you going?</div>
+            <input type="search" value={q} placeholder="Search (Subway, Chipotle, gas station…)" autoComplete="off" enterKeyHint="search"
+              onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && found[0]) goPlace(found[0]); }} />
+            <div className="optlist">
+              {q.trim()
+                ? (found.length ? found.map((c) => <button key={c} className="bigopt" onClick={() => goPlace(c)}>{c}{visits[c] ? <small>{visits[c]} visit{visits[c] > 1 ? "s" : ""}</small> : null}</button>)
+                  : <p className="dim small">Not in our list yet. Try "Gas station or store", or ask the coach for a custom order below.</p>)
+                : <>
+                  {groups.mine.length > 0 && <div className="dim tiny">Your most visited</div>}
+                  {groups.mine.map((c) => <button key={c} className="bigopt" onClick={() => goPlace(c)}>{c}<small>{visits[c]} visit{visits[c] > 1 ? "s" : ""}</small></button>)}
+                  <div className="dim tiny">Popular</div>
+                  {groups.popular.map((c) => <button key={c} className="bigopt" onClick={() => goPlace(c)}>{c}</button>)}
+                  <button className="bigopt" onClick={() => { setChain(""); setQ(""); setRstep(2); }}>Anywhere<small>Show the best picks from all places</small></button>
+                </>}
             </div>
-          ))}
-        </div>
-      )}
+          </div>
+          {orders.length > 0 && (
+            <div className="stepbox">
+              <div className="steptitle">Your saved orders</div>
+              {orders.map((o) => (
+                <div key={o.id} className="dish">
+                  <div className="row gap"><div><div className="dishname">{o.name}</div>{o.where && <div className="dim tiny">{o.where}</div>}</div>
+                    <span className="mono" style={{ color: C.cal }}>{o.calories}</span></div>
+                  <span className="dim tiny">{o.protein}p · {o.carbs}c · {o.fat}f</span>
+                  <div className="rowbtns">
+                    <button className="btn solid wide" onClick={() => logToday({ meal: slot, name: `${o.name}${o.where ? ` (${o.where})` : ""}`, calories: o.calories, protein: o.protein, carbs: o.carbs, fat: o.fat })}>Eat this</button>
+                    <button className="btn ghost" aria-label="Remove saved order" onClick={() => setData((d) => ({ ...d, orders: (d.orders || []).filter((x) => x.id !== o.id), deleted: tombstone(d, "order:" + o.id) }))}>Remove</button>
+                  </div>
+                </div>))}
+            </div>)}
+          <div className="stepbox">
+            <div className="steptitle">Not on the list?</div>
+            <p className="dim small">Type any restaurant, or take a photo of the menu, and the coach will pick the best order.</p>
+            <button className="btn accent wide" onClick={() => setAi(true)}>Ask the coach for a custom order</button>
+          </div>
+        </div>)}
 
-      <div className="glass">
-        <div className="mealhead">Best picks for you</div>
-        {picks.length === 0 && <p className="dim small pad">Nothing matches your food rules here. Try a different meal or place, or ask the coach below.</p>}
-        {picks.map((m0) => {
-          const key = m0.chain + m0.name, f = portion[key] || 1, ids = edits[key] || [];
-          const parts = orderParts(m0);
-          const mm = applyParts(m0, ids), m = scaleOrder(mm, f);
-          const label = partsLabel(m0, ids);
-          const flip = (id) => setEdits((o) => ({ ...o, [key]: ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id] }));
-          return (
-            <div key={key} className="dish">
+      {rstep === 1 && ai && (
+        <div className="stack fadein">
+          <button className="backtoday" onClick={() => setAi(false)}><ChevronLeft size={18} /> Back</button>
+          <EatingOut remainCal={remainCal} remainP={remainP} onLog={logToday} data={data} setData={setData} noSaved />
+        </div>)}
+
+      {rstep === 2 && (
+        <div className="steps fadein">
+          <div className="stepbox">
+            <div className="steptitle"><span className="stepnum">2</span>{chain ? `Pick an order at ${chain}` : "Pick an order"}</div>
+            <div className="chips">{MEALS.map((m) => <button key={m} className={slot === m ? "chip on" : "chip"} onClick={() => { setSlot(m); setMore(false); }}>{m}</button>)}</div>
+            <div className="chips">{[["", "Best match"], ["protein", "Most protein"], ["calories", "Fewest calories"], ["ratio", "Protein per calorie"]].map(([k, l]) => (
+              <button key={k} className={sort === k ? "chip on" : "chip"} onClick={() => { setSort(k); setMore(false); }}>{l}</button>))}</div>
+            {picks.length === 0 && <p className="dim small">Nothing matches your food rules here. Try a different meal or place, or ask the coach.</p>}
+            <div className="optlist">
+              {picks.map((m0) => { const key = m0.chain + m0.name; return (
+                <button key={key} className="bigopt" onClick={() => { setSel(key); setRstep(3); }}>
+                  {m0.name}<small>{m0.chain} · {m0.calories} cal · {m0.protein}g protein</small></button>); })}
+            </div>
+            {hasMore && <button className="btn ghost wide" onClick={() => setMore(true)}>Show more</button>}
+            <button className="btn ghost wide" onClick={() => setRstep(1)}>Back to places</button>
+            {chain && <a className="dim tiny" href={mapsUrl(chain)} target="_blank" rel="noreferrer">Find the nearest {chain === "Gas station or store" ? "gas station" : chain}</a>}
+          </div>
+        </div>)}
+
+      {rstep === 3 && selected && (() => {
+        const m0 = selected, key = m0.chain + m0.name, f = portion[key] || 1, ids = edits[key] || [];
+        const parts = orderParts(m0), mm = applyParts(m0, ids), m = scaleOrder(mm, f), label = partsLabel(m0, ids);
+        const flip = (id) => setEdits((o) => ({ ...o, [key]: ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id] }));
+        return (
+          <div className="steps fadein">
+            <div className="stepbox">
+              <div className="steptitle"><span className="stepnum">3</span>Make it yours</div>
               <div><div className="dishname">{m0.name}</div><div className="dim tiny">{m0.chain}</div></div>
               <div className="dishmacros">
                 <span className="mono" style={{ color: C.cal }}>{m.calories}</span><GradeBadge food={{ ...m, name: m0.name }} />
                 <span className="dim tiny">{m.protein}p · {m.carbs}c · {m.fat}f · estimate</span>
               </div>
-              <div className="tagrow">{tagsFor({ ...mm, tags: m0.chain }).slice(0, 4).map((t) => <span key={t} className="tagpill">{t}</span>)}</div>
               {m0.tweak && <ul className="tweaks"><li>{m0.tweak}</li></ul>}
-              {parts.length > 0 && (
-                <button className="btn ghost wide" onClick={() => setEditOpen((o) => ({ ...o, [key]: !o[key] }))}>
-                  {editOpen[key] ? "Done editing" : ids.length ? `Edit this order (${ids.length} change${ids.length === 1 ? "" : "s"})` : "Edit this order"}</button>)}
-              {editOpen[key] && parts.length > 0 && (
-                <div className="editparts">
-                  {parts.some((x) => x.kind === "in") && <div className="dim tiny">What's in it. Tap to take something out.</div>}
-                  {parts.filter((x) => x.kind === "in").map((x) => { const off = ids.includes(x.id); return (
-                    <button key={x.id} className={off ? "partrow off" : "partrow"} aria-pressed={!off} onClick={() => flip(x.id)}>
-                      <span>{off ? "✕" : "✓"} {x.label}</span><span className="mono">{off ? `removed −${Math.round(-x.d[0])}` : `${Math.round(-x.d[0])} cal`}</span></button>); })}
-                  {parts.some((x) => x.kind === "add") && <div className="dim tiny">Add extras</div>}
-                  {parts.filter((x) => x.kind === "add").map((x) => { const on = ids.includes(x.id); return (
-                    <button key={x.id} className={on ? "partrow on" : "partrow"} aria-pressed={on} onClick={() => flip(x.id)}>
-                      <span>{on ? "✓" : "+"} {x.label}</span><span className="mono">{x.d[0] > 0 ? "+" : ""}{Math.round(x.d[0])} cal</span></button>); })}
-                  <p className="dim tiny">Estimates for a typical portion. Your total above updates as you tap.</p>
-                </div>)}
+              {parts.some((x) => x.kind === "in") && <div className="dim tiny">What's in it. Tap to take something out.</div>}
+              {parts.filter((x) => x.kind === "in").map((x) => { const off = ids.includes(x.id); return (
+                <button key={x.id} className={off ? "partrow off" : "partrow"} aria-pressed={!off} onClick={() => flip(x.id)}>
+                  <span>{off ? "✕" : "✓"} {x.label}</span><span className="mono">{off ? `removed −${Math.round(-x.d[0])}` : `${Math.round(-x.d[0])} cal`}</span></button>); })}
+              {parts.some((x) => x.kind === "add") && <div className="dim tiny">Add extras</div>}
+              {parts.filter((x) => x.kind === "add").map((x) => { const on = ids.includes(x.id); return (
+                <button key={x.id} className={on ? "partrow on" : "partrow"} aria-pressed={on} onClick={() => flip(x.id)}>
+                  <span>{on ? "✓" : "+"} {x.label}</span><span className="mono">{x.d[0] > 0 ? "+" : ""}{Math.round(x.d[0])} cal</span></button>); })}
+              <div className="dim tiny">How much of it</div>
               <div className="chips" aria-label="Portion">{PORTIONS.map(([v, l]) => <button key={v} className={f === v ? "chip on" : "chip"} onClick={() => setPortion((x) => ({ ...x, [key]: v }))}>{l}</button>)}</div>
-              <div className="rowbtns">
-                <button className="btn solid wide" disabled={logged[key]} onClick={() => {
-                  logToday({ meal: slot, name: `${label}${f !== 1 ? ` (${PORTIONS.find((p) => p[0] === f)[1]} portion)` : ""} (${m0.chain})`, calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat });
-                  setLogged((x) => ({ ...x, [key]: true }));
-                }}>{logged[key] ? "Logged ✓" : "Eat this"}</button>
-                <button className="btn ghost" disabled={saved[key]} onClick={() => {
-                  setData((d) => ({ ...d, orders: [...(d.orders || []), { id: crypto.randomUUID(), name: label, where: m0.chain, calories: mm.calories, protein: mm.protein, carbs: mm.carbs, fat: mm.fat, u: Date.now() }] }));
-                  setSaved((x) => ({ ...x, [key]: true }));
-                }}>{saved[key] ? "Saved ✓" : "Save"}</button>
-              </div>
-              <a className="dim tiny" href={mapsUrl(m0.chain)} target="_blank" rel="noreferrer">Find the nearest {m0.chain === "Gas station or store" ? "gas station" : m0.chain}</a>
-            </div>);
-        })}
-        {hasMore && <div className="pad"><button className="btn ghost wide" onClick={() => setMore(true)}>Show more</button></div>}
-        <p className="dim tiny pad" style={{ paddingTop: 0 }}>Numbers are estimates from each place's published nutrition. Menus change, so check the app or board if it matters. Allergy info here is a helper, not a guarantee. Always ask the restaurant.</p>
-      </div>
-
-      {ai
-        ? <EatingOut remainCal={remainCal} remainP={remainP} onLog={logToday} data={data} setData={setData} noSaved />
-        : <div className="glass pad stack">
-            <h2>Not on the list?</h2>
-            <p className="dim small">Type any restaurant, or take a photo of the menu, and the coach will pick the best order.</p>
-            <button className="btn accent wide" onClick={() => setAi(true)}>Ask the coach for a custom order</button>
-          </div>}
+              <div className="dim tiny">Which meal</div>
+              <div className="chips">{MEALS.map((ml) => <button key={ml} className={slot === ml ? "chip on" : "chip"} onClick={() => setSlot(ml)}>{ml}</button>)}</div>
+              {logged[key] ? (
+                <>
+                  <p className="small"><strong>Logged ✓</strong> It's on your {slot.toLowerCase()}.</p>
+                  <button className="btn ghost wide" onClick={() => setRstep(2)}>Pick something else</button>
+                  <button className="btn solid wide" onClick={() => { setRstep(1); setSel(null); setLogged({}); }}>Done</button>
+                </>
+              ) : (
+                <>
+                  <div className="rowbtns">
+                    <button className="btn solid wide" onClick={() => logOrder(m0, key)}>Eat this</button>
+                    <button className="btn ghost" disabled={saved[key]} onClick={() => {
+                      setData((d) => ({ ...d, orders: [...(d.orders || []), { id: crypto.randomUUID(), name: label, where: m0.chain, calories: mm.calories, protein: mm.protein, carbs: mm.carbs, fat: mm.fat, u: Date.now() }] }));
+                      setSaved((x) => ({ ...x, [key]: true }));
+                    }}>{saved[key] ? "Saved ✓" : "Save"}</button>
+                  </div>
+                  <button className="btn ghost wide" onClick={() => setRstep(2)}>Back</button>
+                </>)}
+              <p className="dim tiny">Numbers are estimates from each place's published nutrition. Menus change, so check the app or board if it matters. Allergy info here is a helper, not a guarantee. Always ask the restaurant.</p>
+            </div>
+          </div>);
+      })()}
     </>
   );
 }
@@ -4525,6 +4554,72 @@ function WorkoutLog({ day, dayId, updateDay, setData, weight, recovering, protei
         );
       })}
       {ex && <p className="small">{recovering ? "Recovery mode is on, so no extra calories or protein are added today." : <>This adds <strong>+{ex.earned} calories</strong>{proteinBonus > 0 ? <> and <strong>+{proteinBonus}g protein</strong></> : null} to today. That's about half of what the workouts burned, capped at 500. Steps are already counted in your daily budget.</>}</p>}
+    </div>
+  );
+}
+
+/* ---------- workout wizard: one question at a time (what, which part, how long, how hard) ---------- */
+function WorkoutWizard({ day, dayId, updateDay, weight, recovering, proteinBonus, onDone, data, setData }) {
+  const [step, setStep] = useState(1);
+  const [kind, setKind] = useState(null);
+  const [focus, setFocus] = useState("");
+  const [min, setMin] = useState(45);
+  const [effort, setEffort] = useState(2);
+  const [lifting, setLifting] = useState(false);
+  const sessions = day.sessions || [];
+  const save = () => {
+    const sess = newSession(kind, { focus, min, effort });
+    updateDay(dayId, (d) => { const next = [...(d.sessions || []), sess]; return { ...d, sessions: next, tags: [...new Set([...(d.tags || []).filter((t) => !WK[t]), ...kindsOf(next)])] }; });
+    setStep(5);
+  };
+  const again = () => { setKind(null); setFocus(""); setMin(45); setEffort(2); setStep(1); };
+  const k = kind ? WK[kind] : null;
+  const ex = sessionExtra(day.sessions || [], weight, recovering);
+  if (lifting) return (
+    <div className="stack fadein">
+      <button className="backtoday" onClick={() => setLifting(false)}><ChevronLeft size={18} /> Back</button>
+      <LiftLog {...{ data, setData, dayId, day, updateDay }} />
+    </div>);
+  return (
+    <div className="steps fadein">
+      {step === 1 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">1</span>What did you do?</div>
+        <div className="optlist">
+          {Object.entries(WK).map(([key, v]) => <button key={key} className="bigopt" onClick={() => { setKind(key); setFocus(v.defaultFocus || (v.focus || [])[0] || ""); setStep((v.focus || []).length > 1 ? 2 : 3); }}>{v.label}</button>)}
+          <button className="bigopt" onClick={() => setLifting(true)}>Lifting with sets and reps<small>Log each exercise</small></button>
+        </div>
+        {sessions.length > 0 && <p className="dim small">Logged today: {sessions.map((x) => describeSession(x)).join(", ")}</p>}
+        <button className="btn ghost wide" onClick={onDone}>Cancel</button>
+      </div>}
+      {step === 2 && k && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">2</span>Which part of the body?</div>
+        <div className="optlist">{k.focus.map((f) => <button key={f} className={focus === f ? "bigopt on" : "bigopt"} onClick={() => { setFocus(f); setStep(3); }}>{WFOCUS[f]}</button>)}</div>
+        <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+      </div>}
+      {step === 3 && k && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">3</span>How long?</div>
+        <div className="optlist">{WDUR.map((m) => <button key={m} className={+min === m ? "bigopt on" : "bigopt"} onClick={() => { setMin(m); setStep(4); }}>{m} minutes</button>)}</div>
+        <div className="row"><label style={{ margin: 0 }}>Other (minutes)</label>
+          <input className="mini" type="number" inputMode="numeric" min="1" max="600" aria-label="Minutes" value={min} onChange={(e) => setMin(e.target.value === "" ? "" : Math.max(0, Math.min(600, +e.target.value)))} style={{ width: 90 }} /></div>
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(k.focus.length > 1 ? 2 : 1)}>Back</button>
+          <button className="btn solid wide" disabled={!+min} onClick={() => setStep(4)}>Next</button>
+        </div>
+      </div>}
+      {step === 4 && k && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">4</span>How hard was it?</div>
+        <div className="optlist">{WEFFORT.map((e) => <button key={e.n} className={+effort === e.n ? "bigopt on" : "bigopt"} onClick={() => { setEffort(e.n); }}>{e.label}<small>{e.hint}</small></button>)}</div>
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(3)}>Back</button>
+          <button className="btn solid wide" onClick={save}>Log workout</button>
+        </div>
+      </div>}
+      {step === 5 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">✓</span>Workout logged</div>
+        <p className="small">{recovering ? "Recovery mode is on, so no extra calories or protein are added today." : ex ? <>That adds <strong>+{ex.earned} calories</strong>{proteinBonus > 0 ? <> and <strong>+{proteinBonus}g protein</strong></> : null} to today.</> : "Nice work."}</p>
+        <button className="btn ghost wide" onClick={again}>Log another workout</button>
+        <button className="btn solid wide" onClick={onDone}>Done</button>
+      </div>}
     </div>
   );
 }
