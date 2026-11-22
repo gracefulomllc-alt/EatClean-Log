@@ -2360,7 +2360,7 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
   const [editId, setEditId] = useState(null);
   const [all, setAll] = useState(false);
   const [round, setRound] = useState(0);   // changes after each add so the builder starts clean
-  const [mode, setMode] = useState("weigh");   // stays on the same way of adding between items
+  const [mode, setMode] = useState(null);   // null = ask "how do you want to add it?" each time
   const hist = useMemo(() => mealHistory(data.days, slot), [data.days, slot]);
   const shown = all ? hist.slice(0, 30) : hist.slice(0, 5);
   const [step, setStep] = useState(1);   // one question at a time: 1 which meal, 2 what you ate, 3 review
@@ -2378,7 +2378,7 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
             <div className="steptitle"><span className="stepnum">✓</span>Added to your {slot.toLowerCase()}</div>
             <div className="sheetitems">{tray.map((f) => <div key={f.id} className="row small"><span>{f.name}</span><span className="mono">{Math.round(f.calories)}</span></div>)}</div>
             <div className="row"><strong>{Math.round(sum.cal)} cal · {Math.round(sum.p)}g protein so far</strong></div>
-            <button className="btn ghost wide" onClick={() => setAskMore(false)}>Add more to this meal</button>
+            <button className="btn ghost wide" onClick={() => { setAskMore(false); setSrc("new"); setMode(null); setStep(2); }}>Add more to this meal</button>
             <button className="btn solid wide" onClick={finish}>Log this meal for the day</button>
           </div>
         </div>, document.querySelector(".app") || document.body)}
@@ -2425,7 +2425,7 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
           <AddFood key={round} bare mode0={mode} onMode={setMode} meal={slot} setMeal={setSlot} budget={budget} budgetLeft={budgetLeft} onCancel={leave}
             calib={data.calib || []} recipes={data.recipes || []} setData={setData}
             onCalib={(n) => setData((d) => ({ ...d, calib: [n, ...(d.calib || [])].slice(0, 12) }))}
-            onAdd={(items, g) => { stage(items, g); setRound((r) => r + 1); }} />
+            onAdd={(items, g) => { stage(items, g); setMode(null); setRound((r) => r + 1); }} />
         </div>}
         <div className="rowbtns">
           <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
@@ -2477,16 +2477,24 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
 }
 
 function AddFood({ onAdd, onCancel, calib, onCalib, recipes, setData, budget, budgetLeft, meal: mealIn, setMeal: setMealIn, bare, mode0, onMode }) {
-  const [mode, setModeRaw] = useState(mode0 || "weigh");
+  const [mode, setModeRaw] = useState(mode0 === undefined ? "weigh" : mode0);
   const setMode = (k) => { setModeRaw(k); onMode && onMode(k); };
   const [mealOwn, setMealOwn] = useState(guessMeal());
   const meal = mealIn ?? mealOwn, setMeal = setMealIn ?? setMealOwn;
   return (
     <div className={bare ? "stack fadein" : "glass pad stack fadein"}>
-      <div className="chips">
-        {[["weigh", "Ingredient"], ["fruit", "Fruit"], ["scan", "Scan"], ["label", "Label"], ["recipe", "Recipe"], ["photo", "Photo"], ["desc", "Describe"]].map(([k, l]) => (
-          <button key={k} className={mode === k ? "chip on" : "chip"} onClick={() => setMode(k)}>{l}</button>))}
-      </div>
+      {!mode ? (
+        <>
+          <div className="subhead">How do you want to add it?</div>
+          <div className="optlist">
+            {[["weigh", "Search a food", "Type it in and pick an amount"], ["fruit", "Fruit", "Pick a fruit and a portion"], ["photo", "Take a photo", "Snap your plate"],
+              ["scan", "Scan a barcode", "Packaged food"], ["label", "Read a nutrition label", "Photo of the label"], ["desc", "Describe it", "Tell me in your own words"], ["recipe", "A recipe", "One of your saved recipes"]].map(([k, l, h]) => (
+              <button key={k} className="bigopt" onClick={() => setMode(k)}>{l}<small>{h}</small></button>))}
+          </div>
+        </>
+      ) : (
+        <button className="backtoday" onClick={() => setMode(null)}><ChevronLeft size={18} /> Change how I add it</button>
+      )}
       {mode === "meal" && <MealBuilder meal={meal} setMeal={setMeal} onAdd={onAdd} onCancel={onCancel} calib={calib} onCalib={onCalib} budget={budget} budgetLeft={budgetLeft} />}
       {mode === "recipe" && <Recipes recipes={recipes} setData={setData} meal={meal} setMeal={setMeal} onAdd={onAdd} onCancel={onCancel} />}
       {mode === "fruit" && <FruitIt meal={meal} setMeal={setMeal} onAdd={onAdd} onCancel={onCancel} />}
@@ -5770,6 +5778,7 @@ function Shell({ children, theme, top }) {
         .backtoday { display:inline-flex; align-items:center; gap:4px; margin:6px 0 12px; padding:10px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.05); color:inherit; font:inherit; font-size:14px; cursor:pointer; }
         .optlist { display:flex; flex-direction:column; gap:10px; }
         .bigopt { padding:16px; border-radius:16px; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.05); color:inherit; font:inherit; font-size:17px; font-weight:600; text-align:left; cursor:pointer; }
+        .bigopt small { display:block; margin-top:3px; font-size:13px; font-weight:400; opacity:.7; }
         .bigopt.on { background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.5); }
         .morelinks { display:flex; flex-direction:column; gap:10px; margin-bottom:14px; }
         .morebtn { display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:14px 16px; border-radius:16px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); color:inherit; font:inherit; text-align:left; cursor:pointer; }
