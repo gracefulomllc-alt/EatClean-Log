@@ -17,7 +17,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { createPortal } from "react-dom";
 import { SPC_GAMES, SPC_URL } from "./spcSchedule.js";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, Tooltip, ReferenceLine, CartesianGrid } from "recharts";
-import { Timer, Scale, Users, CalendarDays, Settings as Cog, Plus, X, Star, ChevronLeft, ChevronRight, ChefHat, MessageCircle, Dribbble, Utensils } from "lucide-react";
+import { Timer, Scale, Users, CalendarDays, Settings as Cog, Plus, X, Star, ChevronLeft, ChevronRight, ChefHat, MessageCircle, Dribbble, Utensils, MoreHorizontal, Dumbbell, Droplets } from "lucide-react";
 
 /* ---------- storage: this device's log ---------- */
 const ACCESS = () => localStorage.getItem("cutlog:code") || "";
@@ -814,7 +814,7 @@ export default function CutLog() {
       title="Let's build your plan" cta="Start"
       onSave={(profile) => setData((d) => ({ ...d, profile }))} /></Shell>;
 
-  const TABS = [["now", H("Court", "Today"), COURT ? Dribbble : Timer], ["plan", H("Plays", "Meals"), ChefHat], ["out", "Restaurants", Utensils], ["coach", "Coach", MessageCircle], ["weight", "Stat Book", Scale], ["log", H("Scores", "History"), CalendarDays], ["setup", H("Locker", "Settings"), Cog]];
+  const TABS = [["now", H("Court", "Today"), COURT ? Dribbble : Timer], ["plan", H("Plays", "Meals"), ChefHat], ["out", "Restaurants", Utensils], ["coach", "Coach", MessageCircle], ["weight", "Stat Book", Scale], ["more", "More", MoreHorizontal], ["log", H("Scores", "History"), CalendarDays], ["setup", H("Locker", "Settings"), Cog]];
 
   return (
     <Shell theme={THEME} top={PRO ? <ProTop onSettings={() => setTab("setup")} settingsOn={tab === "setup"} /> : null}>
@@ -825,6 +825,7 @@ export default function CutLog() {
       <PopHost />
       <div key={tab} className="fadein">
         {tab === "now" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, goTab: () => { setTab("setup"); setTimeout(() => document.getElementById("fasting-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); } }} />}
+        {tab === "more" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, view: "more", go: setTab }} />}
         {tab === "out" && <RoadTab data={data} setData={setData} targets={targets} day={day} updateDay={updateDay} dayId={viewDay} setDayId={setViewDay} />}
         {tab === "plan" && <Plan data={data} setData={setData} targets={targets} day={day} updateDay={updateDay} dayId={viewDay} setDayId={setViewDay} goSettings={() => setTab("setup")} />}
         {tab === "weight" && <Weight data={data} setData={setData} targets={targets} updateDay={updateDay} />}
@@ -834,8 +835,8 @@ export default function CutLog() {
           sync={sync} syncNow={syncNow} startSync={startSync} joinSync={joinSync} leaveSync={leaveSync} pullWatch={pullWatch} acct={acct} setAcct={setAcct} createAccount={createAccount} signOut={signOut} tempDevice={tempDevice} keepDevice={keepDevice} />}
       </div>
       <nav className="dock">
-        {TABS.filter((t) => t[0] !== "log" && t[0] !== "setup").map(([id, label, Icon]) => (
-          <button key={id} className={(tab === "log" ? "weight" : tab) === id ? "dockbtn on" : "dockbtn"} onClick={() => setTab(id)}>
+        {TABS.filter((t) => t[0] !== "log" && t[0] !== "setup" && t[0] !== "weight").map(([id, label, Icon]) => (
+          <button key={id} className={(["weight", "log", "setup"].includes(tab) ? "more" : tab) === id ? "dockbtn on" : "dockbtn"} onClick={() => setTab(id)}>
             <Icon size={23} strokeWidth={1.7} /><span>{label}</span>
           </button>
         ))}
@@ -1149,10 +1150,10 @@ function NextStep({ data, day, left, proteinLeft }) {
   const goal = data.profile?.waterOz || 100, water = +day.water || 0, n = day.foods.length;
   const hr = new Date().getHours();
   let head, body;
-  if (!n) { head = hr < 11 ? "Log your breakfast" : "Log your first meal"; body = "Tap Add a meal, pick the meal, add what you ate, then log it."; }
+  if (!n) { head = hr < 11 ? "Log your breakfast" : "Log your first meal"; body = "Tap Eat a meal, pick the meal, add what you ate, then log it."; }
   else if (left < 0) { head = "You're over your budget today"; body = "No more food needed. Water and a walk are the best move. Tomorrow is a fresh start."; }
-  else if (proteinLeft > 25 && left > 150) { head = `Get about ${Math.round(proteinLeft)}g more protein`; body = `You have ${Math.round(left).toLocaleString()} calories left. See What to eat next below.`; }
-  else if (water < goal * 0.5) { head = "Drink some water"; body = `You're at ${water} of ${goal} oz. Open Water below and tap a button.`; }
+  else if (proteinLeft > 25 && left > 150) { head = `Get about ${Math.round(proteinLeft)}g more protein`; body = `You have ${Math.round(left).toLocaleString()} calories left. See What to eat next under More.`; }
+  else if (water < goal * 0.5) { head = "Drink some water"; body = `You're at ${water} of ${goal} oz. Tap Drink water above and press a button.`; }
   else { head = "You're on track"; body = "Keep going. Log what you eat as you eat it."; }
   return (
     <div className="glass pad center nextstep"><div className="dim tiny" style={{ letterSpacing: ".1em", textTransform: "uppercase" }}>Your next step</div>
@@ -1160,7 +1161,10 @@ function NextStep({ data, day, left, proteinLeft }) {
   );
 }
 
-function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew, goTab, pullWatch }) {
+function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew, goTab, pullWatch, view = "home", go }) {
+  const home = view !== "more";
+  const [panel, setPanel] = useState(null);   // the one thing open on Today: meal, workout, fast or water
+  const pick = (k) => setPanel((p) => (p === k ? null : k));
   const [watchInfo, setWatchInfo] = useState(() => { try { return JSON.parse(localStorage.getItem("cutlog:watch")) || null; } catch { return null; } });
   useEffect(() => { const on = (e) => setWatchInfo(e.detail); window.addEventListener("cutlog:watch", on); return () => window.removeEventListener("cutlog:watch", on); }, []);
   const watchOn = !!(watchInfo && watchInfo.n > 0) || Object.values(data.days || {}).some((d) => (d.sessions || []).some((x) => x.src === "watch"));
@@ -1191,13 +1195,37 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
   const hours = fast ? (now - fast.start) / 36e5 : 0;
   const st = fast ? stageAt(hours) : null;
   const nx = fast ? nextStage(hours) : null;
+  const proteinBonus = Math.max(0, targets.protein - computeTargets(data.profile, [], null, !!data.recovery?.on, { earned: 0, protein: 0 }).protein);
+  const waterGoal = data.profile.waterOz || 100, waterHave = +day.water || 0;
+  const fastTile = fastOn || (!fastEnabled && !fast && isToday && fastGate(data.profile).ok);
+  const checkDue = fast && fastOn && (() => { const st0 = fastConfirmState(fast.start, fast.confirmedAt, now).state; return st0 === "due" || st0 === "unconfirmed"; })();
+  const waterBox = (
+    <div className="glass pad">
+      <div className="row"><label style={{ margin: 0 }}>Water</label>
+        <span className="mono" style={{ color: waterHave >= waterGoal ? C.water : undefined }}>{waterHave} / {waterGoal} oz</span></div>
+      <div className="track"><div style={{ width: `${Math.min(100, (waterHave / waterGoal) * 100)}%`, background: C.water, boxShadow: `0 0 10px ${C.water}88` }} /></div>
+      <div className="chips" style={{ marginTop: 10, marginBottom: 0 }}>
+        {[8, 16, 24].map((n) => (
+          <button key={n} className="chip" onClick={() => updateDay(dayId, (d) => ({ ...d, water: (+d.water || 0) + n }))}>+{n} oz</button>))}
+        <button className="chip" disabled={!waterHave} onClick={() => updateDay(dayId, (d) => ({ ...d, water: Math.max(0, (+d.water || 0) - 8) }))}>−8</button>
+      </div>
+    </div>
+  );
 
   return (
     <>
-      {isToday && <NextStep data={data} day={day} left={left} proteinLeft={targets.protein - t.p} />}
-      {isToday && !PRO && <GamesPanel />}
-      {data.cycle?.on && data.cycle.start && data.profile?.sex === "female" && <CycleCard cycle={data.cycle} dayId={dayId} />}
-      {(fastOn || (!fastEnabled && !fast && isToday && fastGate(data.profile).ok)) && <Fold id="fasting" title="Fasting" sub={fast && fastOn ? `${st?.name || "Fasting"} · next: ${nx?.name || "keep going"}` : "Your fasting clock"} right={fast && fastOn ? fmtHM(now - fast.start) : ""}>
+      {!home && <>
+        <p className="dim small" style={{ margin: "2px 2px 10px" }}>Everything else lives here, so Today stays simple.</p>
+        <div className="morelinks">
+          <button className="morebtn" onClick={() => go && go("weight")}><b>Stat Book</b><small>Weight and progress</small></button>
+          <button className="morebtn" onClick={() => go && go("log")}><b>History and friends</b><small>Past days and your group</small></button>
+          <button className="morebtn" onClick={() => go && go("setup")}><b>Settings</b><small>Profile, account, watch, labs</small></button>
+        </div>
+      </>}
+      {home && isToday && <NextStep data={data} day={day} left={left} proteinLeft={targets.protein - t.p} />}
+      {!home && isToday && !PRO && <GamesPanel />}
+      {!home && data.cycle?.on && data.cycle.start && data.profile?.sex === "female" && <CycleCard cycle={data.cycle} dayId={dayId} />}
+      {home && panel === "fast" && fastTile && <div className="fadein">
       {fastOn && fast && (() => {
         const cs = fastConfirmState(fast.start, fast.confirmedAt, now);
         if (cs.state !== "due" && cs.state !== "unconfirmed") return null;
@@ -1265,15 +1293,6 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       )}
       {fastOn && !fast && showPast && <PastFasts data={data} setData={setData} />}
 
-      {fastOn && !endOpen && !editStart && (
-        <div className="glass pad macrostrip">
-          <div className="row small"><span>Calories left</span><strong className="mono">{Math.round(left).toLocaleString()}</strong></div>
-          <div className="track"><div style={{ width: `${Math.min(100, Math.max(0, (t.cal / (targets.calories || 1)) * 100))}%`, background: C.cal }} /></div>
-          <div className="row small" style={{ marginTop: 8 }}><span>Protein left</span><strong className="mono">{Math.max(0, Math.round(targets.protein - t.p))}g</strong></div>
-          <div className="track"><div style={{ width: `${Math.min(100, Math.max(0, (t.p / (targets.protein || 1)) * 100))}%`, background: C.protein }} /></div>
-        </div>
-      )}
-
       {showStages && (
         <div className="glass fadein">
           {STAGES.map((s) => (
@@ -1286,17 +1305,17 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
           <p className="dim tiny pad">Rough averages. Your own switchover depends on your last meal, your training, and how depleted you already were. Timing is based on standard human physiology and varies a lot. After 24 hours the extra benefit is small and the risks grow, so breaking the fast on plan is the win.</p>
         </div>
       )}
-      </Fold>}
+      </div>}
 
-      <SectionBar title="Food" sub={`${t.cal.toLocaleString()} of ${targets.calories.toLocaleString()} calories`} right={`${Math.abs(Math.round(left)).toLocaleString()} ${left < 0 ? "over" : "left"}`} />
+      {home && <>
       <div className="glass pad">
         <div className="fuelhead">
           <div>
             <div className="bignum" style={{ color: left < 0 ? C.bad : "#fff" }}>{Math.round(shownLeft).toLocaleString()}</div>
-            <div className="dim tiny">{left < 0 ? H("over the limit, foul trouble", "over budget") : H("calories left in the game", "calories left")}</div>
+            <div className="dim tiny">{left < 0 ? H("over the limit, foul trouble", "calories over budget") : H("calories left in the game", "calories left today")}</div>
           </div>
           <div className="right dim tiny">
-            <div>{t.cal.toLocaleString()} in</div>
+            <div>{t.cal.toLocaleString()} eaten</div>
             <div>{targets.calories.toLocaleString()} budget{targets.earned ? ` +${targets.earned}` : ""}</div>
           </div>
         </div>
@@ -1306,12 +1325,23 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
         </div>
         <div className="bars">
           <Bar label="Protein" have={t.p} want={targets.protein} color={C.protein} />
-          <Bar label="Carbs" have={t.c} want={targets.carbs} color={C.carbs} />
-          <Bar label="Fat" have={t.ft} want={targets.fat} color={C.fat} />
         </div>
       </div>
 
-      {open ? <LogMeal data={data} setData={setData} dayId={dayId} budget={targets.calories} budgetLeft={left} onDone={() => setOpen(false)}
+      {panel && <button className="backtoday" onClick={() => setPanel(null)}><ChevronLeft size={18} /> Back to Today</button>}
+      {!panel && <div className="actq">What are you doing?</div>}
+      {!panel && <div className="actgrid">
+        <button className={panel === "meal" ? "acttile on" : "acttile"} onClick={() => pick("meal")}>
+          <Plus size={26} /><b>Eat a meal</b><small>Log what you ate</small></button>
+        <button className={panel === "workout" ? "acttile on" : "acttile"} onClick={() => pick("workout")}>
+          <Dumbbell size={26} /><b>Workout</b><small>{(day.sessions || []).length || (day.lifts || []).length ? "Logged today" : "Log a workout"}</small></button>
+        {fastTile && <button className={panel === "fast" ? "acttile on" : "acttile"} onClick={() => pick("fast")}>
+          <Timer size={26} /><b>Fasting</b><small>{fast && fastOn ? (checkDue ? "Check in" : `${fmtHM(now - fast.start)} · ${st?.name || ""}`) : "Not fasting"}</small></button>}
+        <button className={panel === "water" ? "acttile on" : "acttile"} onClick={() => pick("water")}>
+          <Droplets size={26} /><b>Drink water</b><small>{waterHave} of {waterGoal} oz</small></button>
+      </div>}
+
+      {panel === "meal" && <LogMeal data={data} setData={setData} dayId={dayId} budget={targets.calories} budgetLeft={left} onDone={() => setPanel(null)}
         commit={(items, grade) => {
           // A shared mealId groups these items so a grade (if any) can attach to the right ones,
           // even for a one-item "meal" — grading a single food should still show its verdict.
@@ -1319,14 +1349,29 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
           updateDay(dayId, (d) => ({ ...d, foods: [...d.foods, ...items.map((i) => ({ at: stampFor(dayId), ...i, mealId, u: Date.now() }))],
             grades: grade ? { ...(d.grades || {}), [mealId]: { ...grade, at: Date.now() } } : d.grades }));
           pop({ calories: items.reduce((a, f) => a + (+f.calories || 0), 0), protein: items.reduce((a, f) => a + (+f.protein || 0), 0) });
-        }} />
-        : <button className="btn solid wide big" onClick={() => setOpen(true)}><Plus size={18} /> {H("Log a play", "Add a meal")}</button>}
+        }} />}
+      {panel === "workout" && <div className="stack fadein">
+        <div className="glass pad">
+          <WorkoutLog day={day} dayId={dayId} updateDay={updateDay} setData={setData} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} />
+        </div>
+        <LiftLog {...{ data, setData, dayId, day, updateDay }} />
+      </div>}
+      {panel === "water" && <div className="fadein">{waterBox}</div>}
+      </>}
 
+      {!home && <>
+      <Fold id="numbers" title="Today's numbers" sub="Carbs, fat and the full breakdown" defaultOpen={false}>
+        <div className="glass pad"><div className="bars">
+          <Bar label="Protein" have={t.p} want={targets.protein} color={C.protein} />
+          <Bar label="Carbs" have={t.c} want={targets.carbs} color={C.carbs} />
+          <Bar label="Fat" have={t.ft} want={targets.fat} color={C.fat} />
+        </div></div>
+      </Fold>
       <ActivityTipCard day={day} data={data} targets={targets} />
-
       {isToday && <NextUp data={data} left={left} proteinLeft={targets.protein - t.p} dayId={dayId} updateDay={updateDay} />}
+      </>}
 
-      {(() => {
+      {!home && (() => {
         const ts = day.foods.map((f) => f.at).filter(Boolean);
         if (ts.length < 2) return null;
         const a = Math.min(...ts), b = Math.max(...ts), mins = (b - a) / 60000;
@@ -1334,9 +1379,9 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
         return <p className="dim tiny center" style={{ marginBottom: 8 }}>Eating window {prettyTime(a)} – {prettyTime(b)} · {Math.floor(mins / 60)}h {Math.round(mins % 60)}m</p>;
       })()}
 
-      <Fold id="meals" title="What you've eaten" sub="Every meal logged for this day" right={`${day.foods.length} item${day.foods.length === 1 ? "" : "s"}`}>
+      {home && <Fold id="meals2" title="What you've eaten" sub="Tap to see or fix what you logged" defaultOpen={false} right={`${day.foods.length} item${day.foods.length === 1 ? "" : "s"}`}>
       <div className="glass">
-        {day.foods.length === 0 ? <p className="dim center pad">{H("Empty box score. Get on the board.", "Nothing logged yet. Press Add a meal above to start.")}</p> :
+        {day.foods.length === 0 ? <p className="dim center pad">{H("Empty box score. Get on the board.", "Nothing logged yet. Tap Eat a meal above to start.")}</p> :
           MEALS.filter((m) => day.foods.some((f) => f.meal === m)).map((m) => (
             <div key={m}>
               <div className="mealhead"><span className="dot" style={{ background: MEAL_COLOR[m], boxShadow: `0 0 8px ${MEAL_COLOR[m]}` }} />{m}
@@ -1371,9 +1416,9 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
             </div>
           ))}
       </div>
-      </Fold>
+      </Fold>}
 
-      {data.favorites.length > 0 && (
+      {!home && data.favorites.length > 0 && (
         <div className="chips">
           {data.favorites.map((f) => (
             <button key={f.name} className="chip"
@@ -1386,29 +1431,9 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       )}
 
 
-      {(() => {
-        const goal = data.profile.waterOz || 100, have = +day.water || 0;
-        return (
-          <>
-          <Fold id="water" title="Water" sub="Press a button each time you drink" defaultOpen={false} right={`${have} / ${goal} oz`}>
-          <div className="glass pad">
-            <div className="row"><label style={{ margin: 0 }}>Water</label>
-              <span className="mono" style={{ color: have >= goal ? C.water : undefined }}>{have} / {goal} oz</span></div>
-                        <div className="track"><div style={{ width: `${Math.min(100, (have / goal) * 100)}%`, background: C.water, boxShadow: `0 0 10px ${C.water}88` }} /></div>
-            <div className="chips" style={{ marginTop: 10, marginBottom: 0 }}>
-              {[8, 16, 24].map((n) => (
-                <button key={n} className="chip" onClick={() => updateDay(dayId, (d) => ({ ...d, water: (+d.water || 0) + n }))}>+{n} oz</button>))}
-              <button className="chip" disabled={!have} onClick={() => updateDay(dayId, (d) => ({ ...d, water: Math.max(0, (+d.water || 0) - 8) }))}>−8</button>
-            </div>
-          </div>
-          </Fold>
-          </>
-        );
-      })()}
-
-      <Fold id="activity" title="Activity and daily check" sub="Workouts, lifts, steps, sleep and your score" defaultOpen={false} right={day.steps ? `${Number(day.steps).toLocaleString()} steps` : ""}>
+      {!home && <Fold id="activity" title="Activity and daily check" sub="Workouts, lifts, steps, sleep and your score" defaultOpen={false} right={day.steps ? `${Number(day.steps).toLocaleString()} steps` : ""}>
       <div className="glass pad">
-        <WorkoutLog day={day} dayId={dayId} updateDay={updateDay} setData={setData} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={Math.max(0, targets.protein - computeTargets(data.profile, [], null, !!data.recovery?.on, { earned: 0, protein: 0 }).protein)} />
+        <WorkoutLog day={day} dayId={dayId} updateDay={updateDay} setData={setData} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} />
         <div className="chips">
           <button className={day.rest === "rest" ? "chip on" : "chip"} onClick={() => updateDay(dayId, (d) => ({ ...d, rest: d.rest === "rest" ? "" : "rest" }))}>{H("Timeout", "Rest day")}</button>
           <button className={data.recovery?.on ? "chip on" : "chip"} onClick={() => setData((d) => ({ ...d, recovery: d.recovery?.on ? { on: false, u: Date.now() } : { on: true, since: dayId, u: Date.now() } }))}>{H("Injury report", "Hurt / recovering")}</button>
@@ -1436,11 +1461,11 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
         {(day.workouts || []).map((w, i) => <div key={i} className="dim tiny">{w.name} · {Math.round(w.minutes)} min</div>)}
         {day.sleep && +day.sleep < 6 && <p className="cue">Under six hours. Short sleep pushes appetite up hard — if today is a fight, that's why, not willpower.</p>}
       </div>
-      </Fold>
-      {watchOn && <Fold id="watch" title="Your watch" sub="Steps, sleep and workouts it sent" defaultOpen={false} right={day.steps ? `${Number(day.steps).toLocaleString()} steps` : ""}>
+      </Fold>}
+      {!home && watchOn && <Fold id="watch" title="Your watch" sub="Steps, sleep and workouts it sent" defaultOpen={false} right={day.steps ? `${Number(day.steps).toLocaleString()} steps` : ""}>
         <WatchCard day={day} pullWatch={pullWatch} />
       </Fold>}
-      {isToday && <Fold id="friends" title="Friends" sub="Your group and the weekly board" defaultOpen={false}>
+      {!home && isToday && <Fold id="friends" title="Friends" sub="Your group and the weekly board" defaultOpen={false}>
         <CrewCard data={data} onOpen={openCrew} />
       </Fold>}
     </>
@@ -2338,6 +2363,8 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
   const [mode, setMode] = useState("weigh");   // stays on the same way of adding between items
   const hist = useMemo(() => mealHistory(data.days, slot), [data.days, slot]);
   const shown = all ? hist.slice(0, 30) : hist.slice(0, 5);
+  const [step, setStep] = useState(1);   // one question at a time: 1 which meal, 2 what you ate, 3 review
+  const [src, setSrc] = useState(hist.length ? "again" : "new");
   const leave = () => { if (!tray.length || window.confirm("Throw away the ingredients you added?")) onDone(); };
   const [askMore, setAskMore] = useState(false);   // the "add more or log it?" sheet after each add
   const stage = (items, g) => { setTray((t) => [...t, ...items.map((i) => ({ ...i, id: crypto.randomUUID() }))]); if (g) setGrade(g); setAskMore(true); };
@@ -2355,14 +2382,19 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
             <button className="btn solid wide" onClick={finish}>Log this meal for the day</button>
           </div>
         </div>, document.querySelector(".app") || document.body)}
-      <div className="stepbox">
+      {step === 1 && <div className="stepbox">
         <div className="steptitle"><span className="stepnum">1</span>Which meal is this?</div>
-        <div className="chips" style={{ marginBottom: 0 }}>{MEALS.map((m) => <button key={m} className={slot === m ? "chip on" : "chip"} onClick={() => setSlot(m)}>{m}</button>)}</div>
-      </div>
+        <div className="optlist">{MEALS.map((m) => <button key={m} className={slot === m ? "bigopt on" : "bigopt"} onClick={() => { setSlot(m); setStep(2); }}>{m}</button>)}</div>
+        <button className="btn ghost wide" onClick={leave}>Cancel</button>
+      </div>}
 
-      <div className="stepbox">
-        <div className="steptitle"><span className="stepnum">2</span>Add what you ate</div>
-        <div className="substep">
+      {step === 2 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">2</span>What did you eat?</div>
+        <div className="optlist">
+          {hist.length > 0 && <button className={src === "again" ? "bigopt on" : "bigopt"} onClick={() => setSrc("again")}>Something I've had before</button>}
+          <button className={src === "new" ? "bigopt on" : "bigopt"} onClick={() => setSrc("new")}>Something new</button>
+        </div>
+        {src === "again" && <div className="substep">
           <div className="subhead">Eat it again <span className="dim tiny">from your history</span></div>
           {hist.length === 0 ? <p className="dim tiny">Your meals will show up here after you log them, so a regular meal takes one tap.</p> : (
             <>
@@ -2388,17 +2420,20 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
               {hist.length > 5 && <button className="chip" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show more (${Math.min(30, hist.length) - 5})`}</button>}
             </>
           )}
-        </div>
-        <div className="substep">
-          <div className="subhead">Add something new</div>
+        </div>}
+        {src === "new" && <div className="substep">
           <AddFood key={round} bare mode0={mode} onMode={setMode} meal={slot} setMeal={setSlot} budget={budget} budgetLeft={budgetLeft} onCancel={leave}
             calib={data.calib || []} recipes={data.recipes || []} setData={setData}
             onCalib={(n) => setData((d) => ({ ...d, calib: [n, ...(d.calib || [])].slice(0, 12) }))}
             onAdd={(items, g) => { stage(items, g); setRound((r) => r + 1); }} />
+        </div>}
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+          {tray.length > 0 && <button className="btn solid wide" onClick={() => setStep(3)}>Review ({Math.round(sum.cal)} cal)</button>}
         </div>
-      </div>
+      </div>}
 
-      <div className="stepbox">
+      {step === 3 && <div className="stepbox">
         <div className="steptitle"><span className="stepnum">3</span>Your meal: review and log</div>
         {tray.length === 0 ? <p className="dim tiny">Nothing added yet. Add your ingredients above, one at a time. When you have them all, press Log this meal.</p> : (
           <>
@@ -2432,10 +2467,11 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
           </>
         )}
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={leave}>Cancel</button>
+          <button className="btn ghost wide" onClick={() => setStep(2)}>Add more</button>
           <button className="btn solid wide" disabled={!tray.length} onClick={finish}>Log this meal</button>
         </div>
-      </div>
+        <button className="btn ghost wide" onClick={leave}>Cancel</button>
+      </div>}
     </div>
   );
 }
@@ -5725,6 +5761,20 @@ function Shell({ children, theme, top }) {
         .stepbtn:active { transform:scale(.94); }
         .slide { width:100%; accent-color:#E11D48; height:32px; }
         .steps { display:flex; flex-direction:column; gap:12px; }
+        .actq { font-size:15px; font-weight:700; margin:18px 2px 8px; letter-spacing:.2px; }
+        .actgrid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px; }
+        .acttile { display:flex; flex-direction:column; align-items:flex-start; gap:6px; text-align:left; min-height:104px; padding:16px; border-radius:18px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); color:inherit; font:inherit; cursor:pointer; }
+        .acttile b { font-size:18px; font-weight:700; }
+        .acttile small { font-size:13px; opacity:.7; }
+        .acttile.on { background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.5); }
+        .backtoday { display:inline-flex; align-items:center; gap:4px; margin:6px 0 12px; padding:10px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.05); color:inherit; font:inherit; font-size:14px; cursor:pointer; }
+        .optlist { display:flex; flex-direction:column; gap:10px; }
+        .bigopt { padding:16px; border-radius:16px; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.05); color:inherit; font:inherit; font-size:17px; font-weight:600; text-align:left; cursor:pointer; }
+        .bigopt.on { background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.5); }
+        .morelinks { display:flex; flex-direction:column; gap:10px; margin-bottom:14px; }
+        .morebtn { display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:14px 16px; border-radius:16px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); color:inherit; font:inherit; text-align:left; cursor:pointer; }
+        .morebtn b { font-size:16px; }
+        .morebtn small { font-size:13px; opacity:.7; }
         .stepbox { background:rgba(255,255,255,.035); border:1px solid rgba(255,255,255,.12); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; }
         .steptitle { display:flex; align-items:center; gap:10px; font-weight:700; font-size:16px; }
         .stepnum { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; background:#E11D48; color:#fff; font-size:14px; font-weight:800; flex:none; }
@@ -6098,7 +6148,7 @@ function Shell({ children, theme, top }) {
 
 // ESPN-style top: a slim wordmark bar, then the scores strip, on every tab.
 function TabHeader({ tab, title, sub, dayId, setDayId, onSettings }) {
-  const dayTab = tab === "now" || tab === "plan" || tab === "out";
+  const dayTab = tab === "now" || tab === "plan" || tab === "out" || tab === "more";
   const isToday = dayId === dayKey();
   return (
     <>
