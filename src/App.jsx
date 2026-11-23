@@ -9,7 +9,7 @@ import { FRUITS, fruitMacros, fruitStep, fruitStart } from "./fruit.js";
 import { buildStatBook, RANGES } from "./statbook.js";
 import { applyWatch } from "./watch.js";
 import { cyclePhase } from "./cycle.js";
-import { macrosLeft, checkDay, weightInfo, knowledge } from "./agent.js";
+import { macrosLeft, checkDay, weightInfo, knowledge, topFoods, taste, recipePrompt } from "./agent.js";
 import { KINDS as WK, FOCUS as WFOCUS, EFFORT as WEFFORT, DURATIONS as WDUR, newSession, netCal, sessionExtra, kindsOf, describeSession } from "./training.js";
 import { decodeFrame } from "./barcode.js";
 import { MORE_FOODS, COMMON_NAMES, ingredientClass, isAddon } from "./ingredients.js";
@@ -4574,6 +4574,36 @@ function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFo
   const fix = (x) => { if (x.fix === "remove") removeFood(x.id); setKept((k) => ({ ...k, [(x.id || x.type) + x.type]: true })); };
   const saveWeight = () => { if (!(+w > 0)) return; updateDay(dayKey(), (d) => ({ ...d, weight: String(+w) })); setW(""); };
   const proteinLeft = m.left.protein;
+  const top = useMemo(() => topFoods(data.days, { todayKey: dayKey() }), [data.days]);
+  const tv = taste(data.profile, top);
+  const [newLike, setNewLike] = useState("");
+  const saveTaste = (patch) => setData((d) => ({ ...d, profile: { ...d.profile, ...patch } }));
+  const addLike = () => { const v = newLike.trim(); if (!v) return; saveTaste({ likes: [...(data.profile.likes || []), v], avoidFoods: (data.profile.avoidFoods || []).filter((x) => x.toLowerCase() !== v.toLowerCase()) }); setNewLike(""); };
+  const addAvoid = () => { const v = newLike.trim(); if (!v) return; saveTaste({ avoidFoods: [...(data.profile.avoidFoods || []), v], likes: (data.profile.likes || []).filter((x) => x.toLowerCase() !== v.toLowerCase()) }); setNewLike(""); };
+  const dropLike = (name) => saveTaste({ likes: (data.profile.likes || []).filter((x) => x !== name), avoidFoods: [...(data.profile.avoidFoods || []), name] });
+  const undoAvoid = (name) => saveTaste({ avoidFoods: (data.profile.avoidFoods || []).filter((x) => x !== name) });
+  // step 5: a recipe from your tastes, sized to what's left
+  const [rslot, setRslot] = useState(guessMeal());
+  const [share, setShare] = useState(m.left.calories > 700 ? "half" : "all");
+  const [rbusy, setRbusy] = useState(false);
+  const [rerr, setRerr] = useState("");
+  const [rec, setRec] = useState(null);
+  const [tried, setTried] = useState([]);
+  const [rlogged, setRlogged] = useState(false);
+  const makeRecipe = async () => {
+    setRbusy(true); setRerr(""); setRlogged(false);
+    const f = share === "half" ? 0.5 : 1;
+    try {
+      const p = await askClaude([{ type: "text", text: recipePrompt({ meal: rslot, calories: Math.max(200, m.left.calories * f), protein: Math.max(20, m.left.protein * f), carbs: m.left.carbs * f, fat: m.left.fat * f, likes: tv.likes.map((x) => x.name), avoid: tv.avoid, already: tried }) }], 2500);
+      if (!p.name || !(+p.calories > 0)) throw new Error("No recipe came back. Try again.");
+      setRec(p); setTried((t) => [...t, p.name].slice(-6));
+    } catch (e) { setRerr(String(e.message || e).slice(0, 200)); }
+    setRbusy(false);
+  };
+  const logRecipe = () => {
+    updateDay(dayId, (d) => ({ ...d, foods: [...d.foods, { id: crypto.randomUUID(), meal: rslot, at: stampFor(dayId), u: Date.now(), name: rec.name, calories: Math.round(+rec.calories), protein: Math.round(+rec.protein || 0), carbs: Math.round(+rec.carbs || 0), fat: Math.round(+rec.fat || 0) }] }));
+    pop({ calories: +rec.calories, protein: +rec.protein || 0 }); setRlogged(true);
+  };
   return (
     <div className="steps fadein">
       {step === 1 && <div className="stepbox">
@@ -4612,6 +4642,17 @@ function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFo
         <div className="steptitle"><span className="stepnum">3</span>What I know about you</div>
         <p className="dim small">I use this to set your calories and macros. If something is missing or old, fix it in Settings.</p>
         {know.map((r) => <div key={r.label} className="row small"><span>{r.label}</span><span className={r.missing ? "dim" : "mono"}>{r.value || "Not set"}</span></div>)}
+        <div className="small" style={{ fontWeight: 600, marginTop: 6 }}>Foods you like</div>
+        <p className="dim tiny">I add the foods you log most. Tap one to say you don't want it.</p>
+        <div className="chips">{tv.likes.length === 0 && <span className="dim small">Log a few meals and I'll learn these, or add some below.</span>}
+          {tv.likes.map((x) => <button key={x.name} className="chip" aria-label={`Remove ${x.name}`} onClick={() => dropLike(x.name)}>{x.name}{x.auto ? " · logged a lot" : ""} ✕</button>)}</div>
+        {tv.avoid.length > 0 && <><div className="dim tiny">Foods you avoid (tap to allow again)</div>
+          <div className="chips">{tv.avoid.map((x) => <button key={x} className="chip" onClick={() => undoAvoid(x)}>{x} ↺</button>)}</div></>}
+        <input placeholder="Type a food, like salmon or sweet potato" value={newLike} onChange={(e) => setNewLike(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addLike(); }} />
+        <div className="rowbtns">
+          <button className="btn ghost wide" disabled={!newLike.trim()} onClick={addLike}>I like it</button>
+          <button className="btn ghost wide" disabled={!newLike.trim()} onClick={addAvoid}>I avoid it</button>
+        </div>
         <div className="rowbtns">
           <button className="btn ghost wide" onClick={() => setStep(2)}>Back</button>
           <button className="btn solid wide" onClick={() => setStep(4)}>Next: what to eat</button>
@@ -4621,9 +4662,37 @@ function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFo
         <NextUp data={data} left={left} proteinLeft={targets.protein - m.have.protein} dayId={dayId} updateDay={updateDay} />
         <div className="rowbtns">
           <button className="btn ghost wide" onClick={() => setStep(3)}>Back</button>
-          <button className="btn solid wide" onClick={onDone}>Done</button>
+          <button className="btn solid wide" onClick={() => setStep(5)}>Next: make me a recipe</button>
         </div>
       </>}
+      {step === 5 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">5</span>Make me a recipe</div>
+        <p className="small">I'll write one from foods you like that fits what you have left: <strong>{Math.max(0, m.left.calories).toLocaleString()} calories</strong> and <strong>{Math.max(0, m.left.protein)}g protein</strong>.</p>
+        <div className="dim tiny">Which meal</div>
+        <div className="chips">{MEALS.map((x) => <button key={x} className={rslot === x ? "chip on" : "chip"} onClick={() => setRslot(x)}>{x}</button>)}</div>
+        <div className="dim tiny">How much of what's left</div>
+        <div className="chips"><button className={share === "half" ? "chip on" : "chip"} onClick={() => setShare("half")}>About half</button><button className={share === "all" ? "chip on" : "chip"} onClick={() => setShare("all")}>All of it</button></div>
+        {tv.likes.length > 0 && <p className="dim tiny">Using: {tv.likes.slice(0, 8).map((x) => x.name).join(", ")}</p>}
+        {!rec && <button className="btn accent wide" disabled={rbusy} onClick={makeRecipe}>{rbusy ? "Writing your recipe…" : "Make my recipe"}</button>}
+        {rerr && <p className="alert">{rerr}</p>}
+        {rec && <div className="dish">
+          <div className="dishname">{rec.name}</div>
+          {rec.why && <p className="dim small">{rec.why}</p>}
+          <div className="histmacros"><strong>{Math.round(+rec.calories)} cal</strong><span className="mP">P {Math.round(+rec.protein || 0)}g</span><span className="mC">C {Math.round(+rec.carbs || 0)}g</span><span className="mF">F {Math.round(+rec.fat || 0)}g</span>{rec.time && <span className="dim tiny">{rec.time}</span>}</div>
+          <div className="dim tiny" style={{ marginTop: 8 }}>Ingredients</div>
+          <ul className="tweaks">{(rec.ingredients || []).map((x, i) => <li key={i}>{typeof x === "string" ? x : `${x.amount || ""} ${x.item || ""}`}</li>)}</ul>
+          <div className="dim tiny">Steps</div>
+          <ol className="tweaks">{(rec.steps || []).map((x, i) => <li key={i}>{x}</li>)}</ol>
+          <p className="dim tiny">Calories and macros are the AI's estimate. Weigh your food for exact numbers.</p>
+          {rlogged ? <p className="small"><strong>Logged ✓</strong> It's on your {rslot.toLowerCase()}.</p>
+            : <button className="btn solid wide" onClick={logRecipe}>I ate this, log it</button>}
+          <button className="btn ghost wide" disabled={rbusy} onClick={() => { setRec(null); makeRecipe(); }}>{rbusy ? "Writing…" : "Make a different one"}</button>
+        </div>}
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(4)}>Back</button>
+          <button className="btn solid wide" onClick={onDone}>Done</button>
+        </div>
+      </div>}
     </div>
   );
 }

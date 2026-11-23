@@ -1,4 +1,4 @@
-import { macrosLeft, checkDay, weightInfo, knowledge } from "../src/agent.js";
+import { macrosLeft, checkDay, weightInfo, knowledge, topFoods, taste, recipePrompt } from "../src/agent.js";
 let bad = 0; const t = (c, m) => { if (!c) { bad++; console.log("FAIL", m); } };
 const foods = [
   { id: "a", meal: "Lunch", name: "Chicken bowl", calories: 600, protein: 50, carbs: 50, fat: 20, u: 1000 },
@@ -26,4 +26,22 @@ t(weightInfo({}, { weight: 205 }, "2026-11-23").weight === 205, "falls back to p
 const k = knowledge({ weight: 200, age: 30, heightIn: 70 }, [], w);
 t(k.find((x) => x.label === "Goal weight").missing && !k.find((x) => x.label === "Age").missing, "knowledge flags missing items");
 t(k.find((x) => x.label === "Height").value === "5'10\"", "height format");
+const days = {
+  "2026-11-20": { foods: [{ name: "Chicken bowl (Chipotle)" }, { name: "Greek yogurt" }, { name: "Protein shake" }] },
+  "2026-11-21": { foods: [{ name: "chicken bowl" }, { name: "Greek yogurt" }, { name: "Oatmeal" }] },
+  "2026-11-22": { foods: [{ name: "Chicken Bowl" }, { name: "Greek yogurt 200g" }] },
+  "2026-08-01": { foods: [{ name: "Old pizza" }, { name: "Old pizza" }, { name: "Old pizza" }, { name: "Old pizza" }] },
+};
+const top = topFoods(days, { todayKey: "2026-11-23" });
+t(top[0].key === "chicken bowl" && top[0].count === 3, "counts the same food across spellings");
+t(top.some((x) => x.key === "greek yogurt" && x.count === 3), "amounts and brackets ignored");
+t(!top.some((x) => x.key === "oatmeal"), "one-off foods are not a favourite");
+t(!top.some((x) => /pizza/.test(x.key)), "old history is ignored");
+const tt = taste({ likes: ["Salmon"], avoidFoods: ["Greek yogurt"] }, top);
+t(tt.likes[0].name === "Salmon" && !tt.likes[0].auto, "typed likes come first");
+t(tt.likes.some((x) => /chicken/i.test(x.name) && x.auto), "logged favourites are included");
+t(!tt.likes.some((x) => /yogurt/i.test(x.name)), "avoided foods are removed");
+const pr = recipePrompt({ meal: "Dinner", calories: 700, protein: 55, likes: ["Chicken bowl", "Salmon"], avoid: ["Greek yogurt"], already: ["Salmon rice"] });
+t(/700 calories/.test(pr) && /55g protein/.test(pr) && /Chicken bowl, Salmon/.test(pr) && /Never use: Greek yogurt/.test(pr) && /different from: Salmon rice/.test(pr), "recipe prompt carries the goals and tastes");
+t(/ONLY JSON/.test(pr), "asks for JSON");
 console.log(bad ? `${bad} failed` : "agent: all passed"); process.exit(bad ? 1 : 0);

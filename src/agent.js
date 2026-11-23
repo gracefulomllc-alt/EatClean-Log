@@ -58,3 +58,49 @@ export function knowledge(profile = {}, labs = [], winfo = {}) {
   rows.push(["Lab results", (labs || []).length ? `${labs.length} on file` : null]);
   return rows.map(([label, value]) => ({ label, value, missing: !value }));
 }
+
+// ---- what you like to eat ----
+// "Chicken bowl (Chipotle)" and "chicken bowl" count as the same food.
+const baseName = (s) => norm(String(s || "").replace(/\(.*?\)/g, "").replace(/\b\d+(\.\d+)?\s*(g|oz|cup|cups|tbsp|tsp|lb|ml)\b/gi, ""));
+
+// The foods you log most, newest 60 days by default.
+export function topFoods(days = {}, { n = 12, daysBack = 60, todayKey } = {}) {
+  const cutoff = todayKey ? Date.parse(todayKey + "T12:00:00") - daysBack * 864e5 : 0;
+  const counts = new Map();
+  for (const [k, d] of Object.entries(days)) {
+    if (cutoff && Date.parse(k + "T12:00:00") < cutoff) continue;
+    for (const f of d?.foods || []) {
+      const b = baseName(f.name);
+      if (!b || b.length < 3) continue;
+      const c = counts.get(b) || { name: String(f.name).replace(/\s*\(.*?\)\s*/g, " ").trim(), key: b, count: 0 };
+      c.count++; counts.set(b, c);
+    }
+  }
+  return [...counts.values()].filter((c) => c.count >= 2).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, n);
+}
+
+// Likes you typed + foods you eat a lot, minus anything you said you avoid.
+export function taste(profile = {}, top = []) {
+  const avoid = (profile.avoidFoods || []).map((x) => String(x).trim()).filter(Boolean);
+  const avoidKeys = new Set(avoid.map(baseName));
+  const typed = (profile.likes || []).map((x) => String(x).trim()).filter(Boolean);
+  const seen = new Set(); const likes = [];
+  for (const name of [...typed, ...top.map((t) => t.name)]) {
+    const k = baseName(name);
+    if (!k || seen.has(k) || avoidKeys.has(k)) continue;
+    seen.add(k); likes.push({ name, auto: !typed.some((t) => baseName(t) === k) });
+  }
+  return { likes, avoid };
+}
+
+// What the AI is asked when you want a recipe that fits your day.
+export function recipePrompt({ meal, calories, protein, carbs, fat, likes = [], avoid = [], already = [], minutes }) {
+  const cal = Math.max(150, Math.round(calories)), pro = Math.max(10, Math.round(protein));
+  return `Write ONE ${String(meal || "meal").toLowerCase()} recipe for one person that fits what they have left today: about ${cal} calories (stay at or under ${cal + 50}) and at least ${pro}g protein.${carbs > 0 ? ` Carbs ideally under ${Math.round(carbs)}g.` : ""}${fat > 0 ? ` Fat ideally under ${Math.round(fat)}g.` : ""}
+Build it from foods they actually like and eat often: ${likes.length ? likes.slice(0, 12).join(", ") : "ordinary whole foods (chicken, eggs, rice, potatoes, vegetables, Greek yogurt, beans)"}.
+${avoid.length ? `Never use: ${avoid.join(", ")}.` : ""}${already.length ? ` Make it different from: ${already.join(", ")}.` : ""}${minutes ? ` It should take no more than ${minutes} minutes.` : ""}
+Use everyday grocery-store ingredients. Count the oil, sauce and cheese honestly in the macros and lean high rather than low.
+
+Respond with ONLY JSON:
+{"name":"recipe name","why":"one short line on why it fits their day","time":"e.g. 20 minutes","calories":number,"protein":number,"carbs":number,"fat":number,"ingredients":["amount and item"],"steps":["short step"]}`;
+}
