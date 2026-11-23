@@ -9,6 +9,7 @@ import { FRUITS, fruitMacros, fruitStep, fruitStart } from "./fruit.js";
 import { buildStatBook, RANGES } from "./statbook.js";
 import { applyWatch } from "./watch.js";
 import { cyclePhase } from "./cycle.js";
+import { macrosLeft, checkDay, weightInfo, knowledge } from "./agent.js";
 import { KINDS as WK, FOCUS as WFOCUS, EFFORT as WEFFORT, DURATIONS as WDUR, newSession, netCal, sessionExtra, kindsOf, describeSession } from "./training.js";
 import { decodeFrame } from "./barcode.js";
 import { MORE_FOODS, COMMON_NAMES, ingredientClass, isAddon } from "./ingredients.js";
@@ -17,7 +18,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { createPortal } from "react-dom";
 import { SPC_GAMES, SPC_URL } from "./spcSchedule.js";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, Tooltip, ReferenceLine, CartesianGrid } from "recharts";
-import { Timer, Scale, Users, CalendarDays, Settings as Cog, Plus, X, Star, ChevronLeft, ChevronRight, ChefHat, MessageCircle, Dribbble, Utensils, MoreHorizontal, Dumbbell, Droplets } from "lucide-react";
+import { Timer, Scale, Users, CalendarDays, Settings as Cog, Plus, X, Star, ChevronLeft, ChevronRight, ChefHat, MessageCircle, Dribbble, Utensils, MoreHorizontal, Dumbbell, Droplets, Bot } from "lucide-react";
 
 /* ---------- storage: this device's log ---------- */
 const ACCESS = () => localStorage.getItem("cutlog:code") || "";
@@ -1354,6 +1355,8 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
           <Timer size={26} /><b>Fasting</b><small>{fast && fastOn ? (checkDue ? "Check in" : `${fmtHM(now - fast.start)} · ${st?.name || ""}`) : "Not fasting"}</small></button>}
         <button className={panel === "water" ? "acttile on" : "acttile"} onClick={() => pick("water")}>
           <Droplets size={26} /><b>Drink water</b><small>{waterHave} of {waterGoal} oz</small></button>
+        <button className="acttile" style={{ gridColumn: "1 / -1", minHeight: 0 }} onClick={() => pick("agent")}>
+          <Bot size={26} /><b>Check my day</b><small>Your macros, a check on the numbers, and what to eat next</small></button>
       </div>}
 
       {panel === "meal" && <LogMeal data={data} setData={setData} dayId={dayId} budget={targets.calories} budgetLeft={left} onDone={() => setPanel(null)}
@@ -1369,6 +1372,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
         <WorkoutWizard day={day} dayId={dayId} updateDay={updateDay} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} onDone={() => setPanel(null)} data={data} setData={setData} />
       </div>}
       {panel === "water" && <div className="fadein">{waterBox}</div>}
+      {panel === "agent" && <AgentPanel data={data} setData={setData} day={day} dayId={dayId} targets={targets} left={left} removeFood={removeFood} updateDay={updateDay} onDone={() => setPanel(null)} />}
       </>}
 
       {!home && <>
@@ -4554,6 +4558,72 @@ function WorkoutLog({ day, dayId, updateDay, setData, weight, recovering, protei
         );
       })}
       {ex && <p className="small">{recovering ? "Recovery mode is on, so no extra calories or protein are added today." : <>This adds <strong>+{ex.earned} calories</strong>{proteinBonus > 0 ? <> and <strong>+{proteinBonus}g protein</strong></> : null} to today. That's about half of what the workouts burned, capped at 500. Steps are already counted in your daily budget.</>}</p>}
+    </div>
+  );
+}
+
+/* ---------- your agent: macros, a check on the numbers, what it knows about you, what to eat next ---------- */
+function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFood, updateDay }) {
+  const [step, setStep] = useState(1);
+  const [kept, setKept] = useState({});     // findings you said are fine
+  const [w, setW] = useState("");
+  const m = macrosLeft(day.foods, targets);
+  const wi = weightInfo(data.days, data.profile, dayKey());
+  const found = checkDay(day.foods, { weightAgeDays: wi.ageDays, weight: wi.weight }).filter((x) => !kept[(x.id || x.type) + x.type]);
+  const know = knowledge(data.profile, data.labs, wi);
+  const fix = (x) => { if (x.fix === "remove") removeFood(x.id); setKept((k) => ({ ...k, [(x.id || x.type) + x.type]: true })); };
+  const saveWeight = () => { if (!(+w > 0)) return; updateDay(dayKey(), (d) => ({ ...d, weight: String(+w) })); setW(""); };
+  const proteinLeft = m.left.protein;
+  return (
+    <div className="steps fadein">
+      {step === 1 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">1</span>Your macros today</div>
+        <p className="small">{m.left.calories >= 0 ? <>You have <strong>{m.left.calories.toLocaleString()} calories</strong> and <strong>{Math.max(0, proteinLeft)}g protein</strong> left.</> : <>You're <strong>{Math.abs(m.left.calories).toLocaleString()} calories</strong> over today.</>}{proteinLeft > 0 && m.left.calories > 0 ? ` To hit protein, aim for about ${Math.round(proteinLeft / Math.max(1, (day.foods.length < 3 ? 3 - day.foods.length : 1)))}g in each of your next meals.` : ""}</p>
+        <div className="bars">
+          <Bar label="Calories" have={m.have.calories} want={m.want.calories} color={C.cal} />
+          <Bar label="Protein" have={m.have.protein} want={m.want.protein} color={C.protein} />
+          <Bar label="Carbs" have={m.have.carbs} want={m.want.carbs} color={C.carbs} />
+          <Bar label="Fat" have={m.have.fat} want={m.want.fat} color={C.fat} />
+        </div>
+        <button className="btn solid wide" onClick={() => setStep(2)}>Next: check my numbers</button>
+        <button className="btn ghost wide" onClick={onDone}>Close</button>
+      </div>}
+      {step === 2 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">2</span>Are your numbers right?</div>
+        {found.length === 0 && <p className="small"><strong>Looks good ✓</strong> Nothing in today's log looks off.</p>}
+        {found.map((x) => (
+          <div key={(x.id || x.type) + x.type} className="dish">
+            <p className="small">{x.text}</p>
+            {x.type === "weight" ? (
+              <div className="row"><input className="mini" type="number" inputMode="decimal" placeholder="Weight (lb)" value={w} onChange={(e) => setW(e.target.value)} style={{ width: 120 }} />
+                <button className="btn solid" disabled={!(+w > 0)} onClick={saveWeight}>Save weight</button></div>
+            ) : (
+              <div className="rowbtns">
+                {x.fix === "remove" && <button className="btn solid wide" onClick={() => fix(x)}>Remove it</button>}
+                <button className="btn ghost wide" onClick={() => setKept((k) => ({ ...k, [(x.id || x.type) + x.type]: true }))}>It's right, keep it</button>
+              </div>)}
+          </div>))}
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+          <button className="btn solid wide" onClick={() => setStep(3)}>Next</button>
+        </div>
+      </div>}
+      {step === 3 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">3</span>What I know about you</div>
+        <p className="dim small">I use this to set your calories and macros. If something is missing or old, fix it in Settings.</p>
+        {know.map((r) => <div key={r.label} className="row small"><span>{r.label}</span><span className={r.missing ? "dim" : "mono"}>{r.value || "Not set"}</span></div>)}
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(2)}>Back</button>
+          <button className="btn solid wide" onClick={() => setStep(4)}>Next: what to eat</button>
+        </div>
+      </div>}
+      {step === 4 && <>
+        <NextUp data={data} left={left} proteinLeft={targets.protein - m.have.protein} dayId={dayId} updateDay={updateDay} />
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(3)}>Back</button>
+          <button className="btn solid wide" onClick={onDone}>Done</button>
+        </div>
+      </>}
     </div>
   );
 }
