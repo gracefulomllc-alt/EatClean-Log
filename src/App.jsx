@@ -9,6 +9,7 @@ import { FRUITS, fruitMacros, fruitStep, fruitStart } from "./fruit.js";
 import { buildStatBook, RANGES } from "./statbook.js";
 import { applyWatch } from "./watch.js";
 import { cyclePhase } from "./cycle.js";
+import { totals as prepTotals, perServing, servingsLeft, servingItem, countEaten, fromRecipe, madeCount } from "./prep.js";
 import { macrosLeft, checkDay, weightInfo, knowledge, topFoods, taste, recipePrompt } from "./agent.js";
 import { KINDS as WK, FOCUS as WFOCUS, EFFORT as WEFFORT, DURATIONS as WDUR, newSession, netCal, sessionExtra, kindsOf, describeSession } from "./training.js";
 import { decodeFrame } from "./barcode.js";
@@ -81,6 +82,7 @@ function mergeData(a, b) {
     photos: byKey(a.photos, b.photos, (p) => p.id, "photo:"),
     groups: byKey(a.groups, b.groups, (g) => g.id, "group:"),
     orders: byKey(a.orders, b.orders, (o) => o.id, "order:"),
+    preps: byKey(a.preps, b.preps, (o) => o.id, "prep:"),
     history: byKey(a.history, b.history, (h) => h.id, "chal:"),
     deleted: tomb,
     u: Math.max(a.u || 0, b.u || 0),
@@ -1355,6 +1357,8 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
           <Timer size={26} /><b>Fasting</b><small>{fast && fastOn ? (checkDue ? "Check in" : `${fmtHM(now - fast.start)} · ${st?.name || ""}`) : "Not fasting"}</small></button>}
         <button className={panel === "water" ? "acttile on" : "acttile"} onClick={() => pick("water")}>
           <Droplets size={26} /><b>Drink water</b><small>{waterHave} of {waterGoal} oz</small></button>
+        <button className={panel === "prep" ? "acttile on" : "acttile"} style={{ gridColumn: "1 / -1", minHeight: 0 }} onClick={() => pick("prep")}>
+          <ChefHat size={26} /><b>Meal prep</b><small>{(data.preps || []).length ? `${(data.preps || []).reduce((a, p) => a + servingsLeft(p), 0)} servings ready` : "Plan a batch and split it into servings"}</small></button>
         <button className="acttile" style={{ gridColumn: "1 / -1", minHeight: 0 }} onClick={() => pick("agent")}>
           <Bot size={26} /><b>Check my day</b><small>Your macros, a check on the numbers, and what to eat next</small></button>
       </div>}
@@ -1366,12 +1370,14 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
           const mealId = crypto.randomUUID();
           updateDay(dayId, (d) => ({ ...d, foods: [...d.foods, ...items.map((i) => ({ at: stampFor(dayId), ...i, mealId, u: Date.now() }))],
             grades: grade ? { ...(d.grades || {}), [mealId]: { ...grade, at: Date.now() } } : d.grades }));
+          if (items.some((i) => i.prepId)) setData((d) => ({ ...d, preps: countEaten(d.preps || [], items) }));
           pop({ calories: items.reduce((a, f) => a + (+f.calories || 0), 0), protein: items.reduce((a, f) => a + (+f.protein || 0), 0) });
         }} />}
       {panel === "workout" && <div className="stack fadein">
         <WorkoutWizard day={day} dayId={dayId} updateDay={updateDay} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} onDone={() => setPanel(null)} data={data} setData={setData} />
       </div>}
       {panel === "water" && <div className="fadein">{waterBox}</div>}
+      {panel === "prep" && <PrepPanel data={data} setData={setData} dayId={dayId} updateDay={updateDay} onDone={() => setPanel(null)} />}
       {panel === "agent" && <AgentPanel data={data} setData={setData} day={day} dayId={dayId} targets={targets} left={left} removeFood={removeFood} updateDay={updateDay} onDone={() => setPanel(null)} />}
       </>}
 
@@ -2380,7 +2386,8 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
   const hist = useMemo(() => mealHistory(data.days, slot), [data.days, slot]);
   const shown = all ? hist.slice(0, 30) : hist.slice(0, 5);
   const [step, setStep] = useState(1);   // one question at a time: 1 which meal, 2 what you ate, 3 review
-  const [src, setSrc] = useState(hist.length ? "again" : "new");
+  const preppedLeft = (data.preps || []).filter((p) => servingsLeft(p) > 0);
+  const [src, setSrc] = useState(preppedLeft.length ? "prepped" : hist.length ? "again" : "new");
   const leave = () => { if (!tray.length || window.confirm("Throw away the ingredients you added?")) onDone(); };
   const [askMore, setAskMore] = useState(false);   // the "add more or log it?" sheet after each add
   const stage = (items, g) => { setTray((t) => [...t, ...items.map((i) => ({ ...i, id: crypto.randomUUID() }))]); if (g) setGrade(g); setAskMore(true); };
@@ -2407,6 +2414,7 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
       {step === 2 && <div className="stepbox">
         <div className="steptitle"><span className="stepnum">2</span>What did you eat?</div>
         <div className="optlist">
+          {preppedLeft.length > 0 && <button className={src === "prepped" ? "bigopt on" : "bigopt"} onClick={() => setSrc("prepped")}>Something I prepped<small>{preppedLeft.reduce((a, p) => a + servingsLeft(p), 0)} servings ready</small></button>}
           {hist.length > 0 && <button className={src === "again" ? "bigopt on" : "bigopt"} onClick={() => setSrc("again")}>Something I've had before</button>}
           <button className={src === "new" ? "bigopt on" : "bigopt"} onClick={() => setSrc("new")}>Something new</button>
         </div>
@@ -2436,6 +2444,15 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
               {hist.length > 5 && <button className="chip" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show more (${Math.min(30, hist.length) - 5})`}</button>}
             </>
           )}
+        </div>}
+        {src === "prepped" && <div className="substep">
+          <div className="subhead">Pick a prepped meal</div>
+          {preppedLeft.map((pr) => { const ps = perServing(pr.ingredients, pr.servings); return (
+            <div key={pr.id} className="histcard">
+              <div className="histinfo"><div className="histname">{pr.name}</div>
+                <div className="histmacros"><strong>{ps.calories} cal</strong><span className="mP">P {Math.round(ps.protein)}g</span><span className="dim tiny">{servingsLeft(pr)} of {pr.servings} left</span></div></div>
+              <button className="plusbtn" aria-label={`Add one serving of ${pr.name}`} onClick={() => stage([servingItem(pr)])}>+</button>
+            </div>); })}
         </div>}
         {src === "new" && <div className="substep">
           <AddFood key={round} bare mode0={mode} onMode={setMode} meal={slot} setMeal={setSlot} budget={budget} budgetLeft={budgetLeft} onCancel={leave}
@@ -3721,6 +3738,7 @@ Respond with ONLY JSON:
           const mealId = crypto.randomUUID();
           updateDay(today, (d) => ({ ...d, foods: [...d.foods, ...items.map((i) => ({ at: stampFor(today), ...i, mealId, u: Date.now() }))],
             grades: grade ? { ...(d.grades || {}), [mealId]: { ...grade, at: Date.now() } } : d.grades }));
+          if (items.some((i) => i.prepId)) setData((d) => ({ ...d, preps: countEaten(d.preps || [], items) }));
           pop({ calories: items.reduce((a, f) => a + (+f.calories || 0), 0), protein: items.reduce((a, f) => a + (+f.protein || 0), 0) });
         }} />}
       {mode === "week" && <WeekPlan data={data} setData={setData} onLog={logToday} onOpenList={() => setShowList(true)} />}
@@ -4558,6 +4576,109 @@ function WorkoutLog({ day, dayId, updateDay, setData, weight, recovering, protei
         );
       })}
       {ex && <p className="small">{recovering ? "Recovery mode is on, so no extra calories or protein are added today." : <>This adds <strong>+{ex.earned} calories</strong>{proteinBonus > 0 ? <> and <strong>+{proteinBonus}g protein</strong></> : null} to today. That's about half of what the workouts burned, capped at 500. Steps are already counted in your daily budget.</>}</p>}
+    </div>
+  );
+}
+
+/* ---------- meal prep: build a batch, split it into servings, count them down as you eat ---------- */
+function PrepPanel({ data, setData, dayId, updateDay, onDone }) {
+  const preps = data.preps || [];
+  const [view, setView] = useState(preps.length ? "list" : "new");
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState("");
+  const [ings, setIngs] = useState([]);
+  const [n, setN] = useState(6);
+  const [round, setRound] = useState(0);
+  const [slot, setSlot] = useState(guessMeal());
+  const [justMade, setJustMade] = useState(null);
+  const tot = prepTotals(ings), per = perServing(ings, n);
+  const reset = () => { setStep(1); setName(""); setIngs([]); setN(6); setRound((r) => r + 1); };
+  const startFrom = (r) => { if (r) { const f = fromRecipe(r); setName(f.name); setIngs(f.ingredients); setN(f.servings); } setStep(2); };
+  const save = () => {
+    const id = crypto.randomUUID();
+    const prep = { id, name: name.trim() || "Meal prep", servings: Math.max(1, Math.round(+n) || 1), eaten: 0, made: dayKey(), ingredients: ings.map((i) => ({ ...i })), u: Date.now() };
+    setData((d) => ({ ...d, preps: [...(d.preps || []), prep] }));
+    setJustMade(id); setView("list"); reset();
+  };
+  const eatOne = (pr) => {
+    if (servingsLeft(pr) < 1) return;
+    const it = servingItem(pr);
+    updateDay(dayId, (d) => ({ ...d, foods: [...d.foods, { id: crypto.randomUUID(), meal: slot, at: stampFor(dayId), u: Date.now(), ...it }] }));
+    setData((d) => ({ ...d, preps: countEaten(d.preps || [], [{ prepId: pr.id }]) }));
+    pop({ calories: it.calories, protein: it.protein });
+  };
+  const remove = (pr) => setData((d) => ({ ...d, preps: (d.preps || []).filter((x) => x.id !== pr.id), deleted: tombstone(d, "prep:" + pr.id) }));
+  if (view === "list") return (
+    <div className="steps fadein">
+      <div className="stepbox">
+        <div className="steptitle">Your meal prep</div>
+        {preps.length === 0 && <p className="dim small">No batches yet.</p>}
+        {preps.length > 0 && <p className="dim small">{preps.length} batch{preps.length === 1 ? "" : "es"} planned, {madeCount(preps)} servings in all.</p>}
+        {preps.length > 0 && <><div className="dim tiny">Log a serving as</div><div className="chips">{MEALS.map((m) => <button key={m} className={slot === m ? "chip on" : "chip"} onClick={() => setSlot(m)}>{m}</button>)}</div></>}
+        {preps.map((pr) => { const left = servingsLeft(pr), ps = perServing(pr.ingredients, pr.servings), tt = prepTotals(pr.ingredients); return (
+          <div key={pr.id} className="dish" style={pr.id === justMade ? { outline: "2px solid rgba(255,255,255,.4)" } : undefined}>
+            <div className="row"><div className="dishname">{pr.name}</div><span className="mono">{left} of {pr.servings} left</span></div>
+            <div className="histmacros"><strong>{ps.calories} cal each</strong><span className="mP">P {Math.round(ps.protein)}g</span><span className="mC">C {Math.round(ps.carbs)}g</span><span className="mF">F {Math.round(ps.fat)}g</span></div>
+            <div className="dim tiny">Whole batch: {tt.calories.toLocaleString()} cal · {Math.round(tt.protein)}g protein · {pr.ingredients.length} ingredient{pr.ingredients.length === 1 ? "" : "s"}</div>
+            <div className="rowbtns">
+              <button className="btn solid wide" disabled={left < 1} onClick={() => eatOne(pr)}>{left < 1 ? "All eaten" : "Eat one serving"}</button>
+              <button className="btn ghost" onClick={() => remove(pr)}>Remove</button>
+            </div>
+          </div>); })}
+        <button className="btn accent wide" onClick={() => { setView("new"); reset(); }}>+ Make a new batch</button>
+        <button className="btn ghost wide" onClick={onDone}>Done</button>
+      </div>
+    </div>);
+  return (
+    <div className="steps fadein">
+      {step === 1 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">1</span>What are you prepping?</div>
+        <input placeholder="Name it, like Chicken and rice bowls" value={name} onChange={(e) => setName(e.target.value)} />
+        <div className="optlist">
+          <button className="bigopt" disabled={!name.trim()} onClick={() => startFrom(null)}>Build it from ingredients<small>Add each thing that goes in</small></button>
+          {(data.recipes || []).map((r) => <button key={r.id} className="bigopt" onClick={() => startFrom(r)}>Start from my recipe: {r.name}<small>{(r.items || []).length} ingredient{(r.items || []).length === 1 ? "" : "s"} saved</small></button>)}
+        </div>
+        {preps.length > 0 ? <button className="btn ghost wide" onClick={() => setView("list")}>Back to my meal prep</button> : <button className="btn ghost wide" onClick={onDone}>Cancel</button>}
+      </div>}
+      {step === 2 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">2</span>What goes into {name.trim() || "it"}?</div>
+        {ings.length > 0 && <div className="ingredients">
+          {ings.map((i, k) => (
+            <div key={i.id || k} className="row small ingrow"><span style={{ flex: 1 }}>{i.name}</span><span className="mono dim">{Math.round(i.calories)} cal · {Math.round(i.protein)}p</span>
+              <button className="icon" aria-label={`Remove ${i.name}`} onClick={() => setIngs((x) => x.filter((_, j) => j !== k))}><X size={13} /></button></div>))}
+          <div className="row small" style={{ paddingTop: 8 }}><strong>Batch so far</strong><span className="mono">{tot.calories.toLocaleString()} cal · {Math.round(tot.protein)}p · {Math.round(tot.carbs)}c · {Math.round(tot.fat)}f</span></div>
+        </div>}
+        <AddFood key={round} bare mode0={null} meal="Lunch" setMeal={() => {}} onCancel={() => {}} calib={data.calib || []} recipes={[]} setData={setData}
+          onCalib={(c) => setData((d) => ({ ...d, calib: [c, ...(d.calib || [])].slice(0, 12) }))}
+          onAdd={(items) => { setIngs((x) => [...x, ...items.map((i) => ({ ...i, id: crypto.randomUUID() }))]); setRound((r) => r + 1); }} />
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+          <button className="btn solid wide" disabled={!ings.length} onClick={() => setStep(3)}>Next: how many servings</button>
+        </div>
+      </div>}
+      {step === 3 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">3</span>How many servings are you making?</div>
+        <div className="chips">{[2, 3, 4, 5, 6, 8, 10, 12].map((v) => <button key={v} className={+n === v ? "chip on" : "chip"} onClick={() => setN(v)}>{v}</button>)}</div>
+        <div className="row"><label style={{ margin: 0 }}>Other number</label><input className="mini" type="number" inputMode="numeric" min="1" max="60" aria-label="Servings" value={n} onChange={(e) => setN(e.target.value === "" ? "" : Math.max(0, Math.min(60, +e.target.value)))} style={{ width: 90 }} /></div>
+        <div className="quad">
+          {[["calories", per.calories], ["protein", per.protein], ["carbs", per.carbs], ["fat", per.fat]].map(([l, v], i) => (
+            <div key={l}><div className="midnum" style={{ color: [C.cal, C.protein, C.carbs, C.fat][i] }}>{Math.round(v)}</div><div className="dim tiny">{l} each</div></div>))}
+        </div>
+        <p className="dim small">Whole batch: {tot.calories.toLocaleString()} calories ÷ {Math.max(1, Math.round(+n) || 1)} servings = <strong>{per.calories} calories each</strong>.</p>
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(2)}>Back</button>
+          <button className="btn solid wide" disabled={!(+n >= 1)} onClick={() => setStep(4)}>Next</button>
+        </div>
+      </div>}
+      {step === 4 && <div className="stepbox">
+        <div className="steptitle"><span className="stepnum">4</span>Ready to save</div>
+        <p className="small"><strong>{name.trim() || "Meal prep"}</strong>: {Math.round(+n)} servings, {per.calories} calories and {Math.round(per.protein)}g protein each.</p>
+        <p className="dim tiny">When you eat one, tap "Eat one serving" here, or pick it under Eat a meal. I'll count them down for you.</p>
+        <div className="rowbtns">
+          <button className="btn ghost wide" onClick={() => setStep(3)}>Back</button>
+          <button className="btn solid wide" onClick={save}>Save batch</button>
+        </div>
+      </div>}
     </div>
   );
 }
