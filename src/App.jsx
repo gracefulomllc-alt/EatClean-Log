@@ -677,7 +677,7 @@ export default function CutLog() {
 
   // The strip above the app (phone status bar, page edges) matches the theme too
   useEffect(() => {
-    const bg = (!data?.theme || data.theme === "pro") ? "#0B0B0D" : data?.theme === "arena" ? "#05060A" : data?.theme === "modern" ? "#08090D" : (data.theme === "court" || data.theme === "retro") ? "#2A190C" : "#0A0E1F";
+    const bg = (!data?.theme || data.theme === "pro") ? "#12151B" : data?.theme === "arena" ? "#05060A" : data?.theme === "modern" ? "#08090D" : (data.theme === "court" || data.theme === "retro") ? "#2A190C" : "#0A0E1F";
     document.body.style.background = bg;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
   }, [data?.theme, data?.team]);
@@ -824,7 +824,7 @@ export default function CutLog() {
       {(tab === "weight" || tab === "log") && <ProgressSwitch tab={tab} setTab={setTab} />}
       <PopHost />
       <div key={tab} className="fadein">
-        {tab === "now" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, fresh, onSeeAll: () => { try { localStorage.setItem("cutlog:seeall", "1"); } catch { /* fine */ } setSeeAll(true); }, goTab: () => { setTab("setup"); setTimeout(() => document.getElementById("fasting-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); } }} />}
+        {tab === "now" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, fresh, onSeeAll: () => { try { localStorage.setItem("cutlog:seeall", "1"); } catch { /* fine */ } setSeeAll(true); }, goTab: () => { try { localStorage.setItem("cutlog:setsec", "health"); } catch { /* fine */ } setTab("setup"); setTimeout(() => document.getElementById("fasting-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); } }} />}
         {tab === "more" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, view: "more", go: setTab }} />}
         {tab === "out" && <RoadTab data={data} setData={setData} targets={targets} day={day} updateDay={updateDay} dayId={viewDay} setDayId={setViewDay} />}
         {tab === "plan" && <Plan data={data} setData={setData} targets={targets} day={day} updateDay={updateDay} dayId={viewDay} setDayId={setViewDay} goSettings={() => setTab("setup")} />}
@@ -3700,7 +3700,8 @@ function Plan({ data, setData, targets, day, updateDay, dayId, setDayId, goSetti
   const [showList, setShowList] = useState(false);
   const [craving, setCraving] = useState("");
   const [slot, setSlot] = useState(guessMeal());
-  const [mode, setMode] = useState("build");
+  const [mode, setMode] = useState(null);   // null = the "what do you want to do?" screen
+  const [ideaStep, setIdeaStep] = useState(1);
 
   const eaten = day.foods.reduce((a, f) => ({ cal: a.cal + f.calories, p: a.p + f.protein }), { cal: 0, p: 0 });
   const remainCal = targets.calories - eaten.cal;
@@ -3812,12 +3813,17 @@ Respond with ONLY JSON:
   const otherIdeas = ideas.length || !craving.trim() ? [] : suggestMeals(craving, null, remainCal, remainP, 4, data.profile).map((m) => ({ ...m, slot: m.slots[0], id: "lib-x" + m.name }));
   return (
     <>
-      <div className="chips">
-        {[["build", "Build my own"], ["today", "Meal ideas"], ["week", "Week"]].map(([k, l]) => (
-          <button key={k} className={mode === k ? "chip on" : "chip"} onClick={() => setMode(k)}>{l}</button>))}
-      </div>
+      {!mode && <div className="optlist" style={{ marginTop: 8 }}>
+        <button className="bigopt" onClick={() => { setIdeaStep(1); setMode("today"); }}>Give me meal ideas<small>Meals that fit what you have left today</small></button>
+        <button className="bigopt" onClick={() => setMode("build")}>Build my own meal<small>Add what you're eating, then log it</small></button>
+        <button className="bigopt" onClick={() => setMode("week")}>Plan my week<small>A week of meals</small></button>
+        <button className="bigopt" onClick={() => setMode("list")}>Shopping list{(data.list || []).length ? ` (${(data.list || []).length})` : ""}</button>
+        <button className="bigopt" onClick={goSettings}>Lab results<small>{labs.length ? `${labs.length} saved, shaping your meals` : "Add blood work so meals fit it"}</small></button>
+      </div>}
+      {mode && <button className="backtoday" onClick={() => setMode(null)}>← Back to Meals</button>}
+      {mode === "list" && <Shopping data={data} setData={setData} />}
       {mode === "build" && <SectionBar title="Build my own meal" sub="Add your ingredients one at a time, then log the whole meal" />}
-      {mode === "build" && <LogMeal data={data} setData={setData} dayId={today} budget={targets.calories} budgetLeft={remainCal} onDone={() => setMode("today")}
+      {mode === "build" && <LogMeal data={data} setData={setData} dayId={today} budget={targets.calories} budgetLeft={remainCal} onDone={() => setMode(null)}
         commit={(items, grade) => {
           const mealId = crypto.randomUUID();
           updateDay(today, (d) => ({ ...d, foods: [...d.foods, ...items.map((i) => ({ at: stampFor(today), ...i, mealId, u: Date.now() }))],
@@ -3829,28 +3835,31 @@ Respond with ONLY JSON:
       {mode === "today" && (<>
       <SectionBar title="Meal ideas" sub="The coach and the built-in list suggest meals that fit what you have left today" right={`${remainCal.toLocaleString()} cal left`} />
       <div className="steps">
-      <div className="stepbox">
+      {ideaStep === 1 && <div className="stepbox">
         <div className="steptitle"><span className="stepnum">1</span>Which meal is it for?</div>
-        <div className="chips" style={{ marginBottom: 0 }}>{MEALS.map((s) => (
-          <button key={s} className={slot === s ? "chip on" : "chip"} onClick={() => setSlot(s)}>{s}</button>))}</div>
+        <div className="optlist">{MEALS.map((s) => (
+          <button key={s} className={slot === s ? "bigopt on" : "bigopt"} onClick={() => { setSlot(s); setIdeaStep(2); }}>{s}</button>))}</div>
         <p className="dim tiny">{remainCal.toLocaleString()} calories and {Math.max(0, Math.round(remainP))}g protein left today.</p>
-      </div>
+      </div>}
 
-      <div className="stepbox">
+      {ideaStep === 2 && <div className="stepbox">
         <div className="steptitle"><span className="stepnum">2</span>What sounds good?</div>
         <div className="chips" style={{ flexWrap: "nowrap", overflowX: "auto", paddingBottom: 4, marginBottom: 0 }}>
           <button className={!tagFilter ? "chip on" : "chip"} style={{ flex: "none" }} onClick={() => setTagFilter("")}>All</button>
           {TAG_FILTERS.map((t) => <button key={t} className={tagFilter === t ? "chip on" : "chip"} style={{ flex: "none", whiteSpace: "nowrap" }} onClick={() => setTagFilter(tagFilter === t ? "" : t)}>{t}</button>)}
         </div>
         <input placeholder="burgers, something Mexican, steak — or leave it blank" value={craving}
-          onChange={(e) => setCraving(e.target.value)} onKeyDown={(e) => e.key === "Enter" && build()} />
-        <button className="btn accent wide" onClick={build} disabled={busy}>
+          onChange={(e) => setCraving(e.target.value)} onKeyDown={(e) => e.key === "Enter" && build().then(() => setIdeaStep(3))} />
+        <button className="btn accent wide big" onClick={() => build().then(() => setIdeaStep(3))} disabled={busy}>
           {busy ? "Thinking…" : `Ask the coach for three custom ${slot.toLowerCase()} options`}</button>
+        <button className="btn ghost wide" onClick={() => setIdeaStep(3)}>Just show me ideas</button>
+        <button className="btn ghost wide" onClick={() => setIdeaStep(1)}>← Change the meal</button>
         {err && <p className="alert">{err}</p>}
-      </div>
+      </div>}
 
-      <div className="stepbox">
+      {ideaStep === 3 && <div className="stepbox">
         <div className="steptitle"><span className="stepnum">3</span>Pick one and press Eat this</div>
+        <button className="chip" style={{ alignSelf: "flex-start" }} onClick={() => setIdeaStep(2)}>← Change what sounds good</button>
       <div className="glass fadein">
         <div className="mealhead">
           <span className="dot" style={{ background: MEAL_COLOR[slot], boxShadow: `0 0 8px ${MEAL_COLOR[slot]}` }} />
@@ -3876,16 +3885,10 @@ Respond with ONLY JSON:
           {menu.items.map((m) => dishCard(m))}
         </div>
       )}
-      </div>
+      </div>}
       </div>
       </>)}
-
-      <button className="btn ghost wide" onClick={() => setShowList(!showList)}>
-        {showList ? "Hide shopping list" : `Shopping list${(data.list || []).length ? ` (${(data.list || []).length})` : ""}`}</button>
-      {showList && <Shopping data={data} setData={setData} />}
-
-      <button className="btn ghost wide" onClick={goSettings}>
-        {labs.length ? `Lab results (${labs.length}) are shaping your meals. Update in Settings` : "Add your lab results (blood work) in Settings"}</button>
+      {showList && mode !== "list" && <Shopping data={data} setData={setData} />}
     </>
   );
 }
@@ -5762,9 +5765,20 @@ function Settings({ data, setData, onSave, sync, syncNow, startSync, joinSync, l
   const [paste, setPaste] = useState("");
   const [msg, setMsg] = useState("");
   const t = computeTargets(data.profile, [], useAdaptive ? adaptive.tdee : null);
+  const [sec, setSec] = useState(() => { try { return localStorage.getItem("cutlog:setsec") || null; } catch { return null; } });   // one section open at a time
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { try { localStorage.removeItem("cutlog:setsec"); } catch { /* fine */ } }, []);
+  const SECS = [["plan", "My plan and numbers", "Calories, protein, my answers, the look"], ["account", "Account and sync", "My name and code, other devices, watch"],
+    ["health", "Health and fasting", "Lab results, fasting tracker, reminders"], ["app", "App and backup", "Install, back up, import"]];
   return (
     <>
-      <Fold id="set-plan" title="Your plan" sub="Daily targets, profile and look" defaultOpen={true}>
+      {!sec && <div className="optlist" style={{ marginTop: 8 }}>
+        {SECS.map(([k, l, d]) => <button key={k} className="bigopt" onClick={() => setSec(k)}>{l}<small>{d}</small></button>)}
+      </div>}
+      {sec && <button className="backtoday" onClick={() => { setSec(null); setEditing(false); }}>← Back to Settings</button>}
+      {sec === "plan" && <>
+      {editing && <ProfileForm wizard initial={data.profile} title="Change my answers" cta="Save changes" onSave={(p) => { onSave(p); setEditing(false); }} />}
+      {!editing && <>
       <div className="glass pad stack">
         <h2>Look</h2>
         <div className="chips">
@@ -5788,20 +5802,21 @@ function Settings({ data, setData, onSave, sync, syncNow, startSync, joinSync, l
         <div className="row"><span className="dim">Protein on a rest day</span><strong className="mono">{t.protein}g</strong></div>
         {t.clamped && <p className="alert">Budget is held at the floor. Add movement instead of cutting lower.</p>}
       </div>
-      <ProfileForm initial={data.profile} title="Your profile" cta="Save" onSave={onSave} />
-      </Fold>
-      <Fold id="set-account" title="Account and sync" sub="Your name and code, and syncing between devices" defaultOpen={false}>
+      <button className="btn solid wide big" onClick={() => setEditing(true)}>Change my answers</button>
+      </>}
+      </>}
+      {sec === "account" && <>
       <AccountPanel acct={acct} setAcct={setAcct} createAccount={createAccount} signOut={signOut} tempDevice={tempDevice} keepDevice={keepDevice} />
       <SyncPanel {...{ sync, syncNow, startSync, joinSync, leaveSync }} />
       <WatchPanel pullWatch={pullWatch} />
       {data.profile?.sex === "female" && <CyclePanel data={data} setData={setData} />}
-      </Fold>
-      <Fold id="set-health" title="Health" sub="Lab results, fasting and reminders" defaultOpen={false}>
+      </>}
+      {sec === "health" && <>
       <Labs data={data} setData={setData} />
       <FastingPanel data={data} setData={setData} />
       <AlertsPanel data={data} setData={setData} />
-      </Fold>
-      <Fold id="set-app" title="App and backup" sub="Install, theme, backup and import" defaultOpen={false}>
+      </>}
+      {sec === "app" && <>
       <InstallPanel />
       <div className="glass pad stack">
         <h2>Backup</h2>
@@ -5817,7 +5832,8 @@ function Settings({ data, setData, onSave, sync, syncNow, startSync, joinSync, l
         }}>Restore</button>
         {msg && <p className="dim tiny">{msg}</p>}
       </div>
-      <Importer setData={setData} />      </Fold>
+      <Importer setData={setData} />
+      </>}
 
     </>
   );
@@ -6316,7 +6332,7 @@ function Shell({ children, theme, top }) {
         .recipe ul { color:rgba(241,245,249,.7); }
         .welcomehead { font-size:30px; line-height:1.15; font-weight:800; letter-spacing:-.4px; margin:0; }
         .stepnum { flex:none; width:26px; height:26px; border-radius:50%; background:var(--nbared, var(--pri, #6EE7F9)); color:#fff; font-weight:800; display:inline-flex; align-items:center; justify-content:center; font-size:13px; }
-        .tophead { position:sticky; top:0; z-index:45; margin:0 -14px 12px; padding:8px 14px; background:rgba(11,11,13,.92); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
+        .tophead { position:sticky; top:0; z-index:45; margin:0 -14px 12px; padding:8px 14px; background:rgba(18,21,27,.94); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
         .dayrow { display:grid; grid-template-columns:auto 1fr auto; gap:8px; align-items:center; }
         .daycenter { position:relative; text-align:center; cursor:pointer; min-width:0; }
         .tabtitle2 span { display:inline-block; font-size:28px; font-weight:800; letter-spacing:-.4px; line-height:1.1; padding-bottom:4px; border-bottom:4px solid var(--nbared, var(--pri, #6EE7F9)); }
@@ -6496,12 +6512,14 @@ function Shell({ children, theme, top }) {
 
         /* ================= Readability pass: plain sans-serif, bigger small text, no thin numerals ================= */
         .app, .app * { -webkit-font-smoothing:antialiased; }
-        .app { font-size:16px; line-height:1.45; }
-        .app .tiny { font-size:13px; } .app .small { font-size:14.5px; }
-        .app label { font-size:13px; font-weight:600; letter-spacing:0; }
+        .app { font-size:17px; line-height:1.5; }
+        .app .tiny { font-size:14px; } .app .small { font-size:15.5px; }
+        .app label { font-size:14.5px; font-weight:600; letter-spacing:0; }
         .app h2 { font-size:17px; font-weight:700; letter-spacing:0; }
         .app .huge, .app .bignum, .app .midnum { font-weight:600; }
-        .app .btn, .app .chip, .app .listbtn { font-size:15px; font-weight:600; letter-spacing:0; }
+        .app .btn, .app .chip, .app .listbtn { font-size:16.5px; font-weight:600; letter-spacing:0; }
+        .app .btn { min-height:50px; } .app .chip { min-height:42px; }
+        .app .glass { background:rgba(255,255,255,.045); border-color:rgba(255,255,255,.09); }
         .app .dockbtn { font-size:12.5px; font-weight:600; letter-spacing:0; }
         .app input, .app textarea, .app select { font-size:16px; }
         .app .dim { color:rgba(241,245,249,.74); }
@@ -6510,7 +6528,7 @@ function Shell({ children, theme, top }) {
         .app.arena.court, .app.arena.court .glass { color:#F6EFE4; }
 
         /* ================= Pro: ESPN layout, NBA colors (default) ================= */
-        .app.pro { background:#0B0B0D; color:#F4F5F7; --nbablue:#1D63ED; --nbadeep:#17408B; --nbared:#C8102E; padding-bottom:84px; }
+        .app.pro { background:#12151B; color:#E9ECF1; --nbablue:#4F8BF2; --nbadeep:#2B4F8F; --nbared:#B5485A; padding-bottom:84px; }
         .app.pro::before, .app.pro::after { display:none; }
         .app.pro .glass { background:#15161A; border:1px solid #26282F; border-radius:10px; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; animation:none; margin-bottom:10px; }
         .app.pro .fadein { animation:none; }
@@ -6538,11 +6556,11 @@ function Shell({ children, theme, top }) {
         .app.pro .btn.ghost { border-color:#3A3D47; }
         .app.pro .daynav, .app.pro .daylabel { font-weight:700; }
         /* top bar and scores strip */
-        .app.pro .probar { position:sticky; top:0; z-index:40; display:flex; justify-content:space-between; align-items:center; height:46px; padding:0 14px; background:#0B0B0D; border-bottom:2px solid var(--nbared); }
+        .app.pro .probar { position:sticky; top:0; z-index:40; display:flex; justify-content:space-between; align-items:center; height:46px; padding:0 14px; background:#12151B; border-bottom:2px solid var(--nbared); }
         .app.pro .prologo { font-weight:900; font-size:19px; letter-spacing:.02em; color:#fff; } .app.pro .prologo b { color:var(--nbablue); font-weight:900; }
-        .app.pro .tophead { top:46px; background:rgba(11,11,13,.94); }
+        .app.pro .tophead { top:46px; background:rgba(18,21,27,.94); }
         .app.pro .prodate { font-size:13px; color:#A3A7B3; font-weight:600; }
-        .app.pro .proscores { padding:10px 10px 2px; background:#0B0B0D; }
+        .app.pro .proscores { padding:10px 10px 2px; background:#12151B; }
         .app.pro .gamespanel { margin:0; }
         .app.pro .gamehead strong { font-size:14px; font-weight:800; }
         .app.pro .gamespanel .gcard { background:#15161A; border:1px solid #26282F; border-radius:8px; flex-basis:158px; }
@@ -6550,7 +6568,7 @@ function Shell({ children, theme, top }) {
         .app.pro .gamespanel .gcard.spccard { border-color:#2E313A; box-shadow:inset 3px 0 0 var(--nbablue); }
         .app.pro .glogo { width:18px; height:18px; object-fit:contain; margin-right:6px; vertical-align:-4px; }
         /* bottom tab bar */
-        .app.pro .dock { left:0; right:0; bottom:0; gap:0; border-radius:0; background:#0B0B0D; border:0; border-top:1px solid #26282F; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; padding:4px 4px calc(6px + env(safe-area-inset-bottom)); }
+        .app.pro .dock { left:0; right:0; bottom:0; gap:0; border-radius:0; background:#12151B; border:0; border-top:1px solid #26282F; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; padding:4px 4px calc(6px + env(safe-area-inset-bottom)); }
         .app.pro .dockbtn { color:#8A8F9C; border-radius:0; background:none; font-size:12px; letter-spacing:-.1px; padding:8px 0; border-top:3px solid transparent; }
         .app.pro .dockbtn.on { color:#fff; background:none; border-top-color:var(--nbared); box-shadow:none; }
         .app.pro .dockbtn.on svg { color:var(--nbablue); }
