@@ -881,7 +881,7 @@ function FirstRun({ name, onSave, extra }) {
   return (
     <div className="glass pad stack firstrun">
       {key !== "hero" && <>
-        <div className="row"><button className="backtoday" style={{ margin: 0 }} onClick={back}>← Back</button><span className="dim small">{key === "plan" ? "Done" : `${i} of ${nq}`}</span></div>
+        <div className="row"><GoBack small onClick={back} to="the last question" /><span className="dim small">{key === "plan" ? "Done" : `${i} of ${nq}`}</span></div>
         <div className="track"><div style={{ width: `${(i / (steps.length - 1)) * 100}%`, background: C.water }} /></div>
       </>}
       {key === "hero" && <>
@@ -1020,7 +1020,7 @@ function FastStart({ data, onStart, onCancel, early }) {
           <TimeField label="I stopped eating at" ms={exact || Date.now() - 36e5} onChange={setExact} max={Date.now()} />
           {exact && checkFastStart(exact) && <p className="alert">{checkFastStart(exact)}</p>}
           <div className="rowbtns">
-            {!early && <button className="btn ghost wide" onClick={() => { setPicking(false); setExact(null); }}>Back</button>}
+            {!early && <GoBack onClick={() => { setPicking(false); setExact(null); }} to="the quick choices" />}
             <button className="btn solid wide" disabled={!exact || !!checkFastStart(exact)} onClick={() => setStep(2)}>Next</button>
           </div>
         </>}
@@ -1034,7 +1034,7 @@ function FastStart({ data, onStart, onCancel, early }) {
           : "Nobody else sees your fast. Sharing only happens if you join a crew and leave fasting switched on."}</p>
         <p className="dim tiny">Skip it if you're pregnant or nursing, have a history of disordered eating, take diabetes or blood-pressure medication, or just don't feel right. If you feel dizzy, faint or unwell, end it and eat. A longer fast never scores higher.</p>
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+          <GoBack onClick={() => setStep(1)} to="when you last ate" />
           <button className="btn solid wide" disabled={!!exact && !!checkFastStart(exact)} onClick={() => onStart(startMs)}>Start fast</button>
         </div>
       </div>}
@@ -1222,6 +1222,10 @@ function SectionBar({ title, sub, right, id }) {
 }
 
 // A banner you can tap to fold away. Remembers open or closed on this device, so each person keeps the page the way they like it.
+/* ---------- the "go back" button: always highlighted, always says where it goes ---------- */
+function GoBack({ onClick, to, small }) {
+  return <button type="button" className={small ? "goback small" : "goback"} onClick={onClick}><ChevronLeft size={20} /> (Go back{to ? ` to ${to}` : ""})</button>;
+}
 function Fold({ id, title, sub, right, defaultOpen = true, children }) {
   const key = "cutlog:fold:" + id;
   const [open, setOpen] = useState(() => { try { const v = localStorage.getItem(key); return v === null ? defaultOpen : v === "1"; } catch { return defaultOpen; } });
@@ -1347,7 +1351,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
         </div>
       </div>}
 
-      {home && panel && <button className="backtoday" onClick={() => setPanel(null)}><ChevronLeft size={18} /> Back to Today</button>}
+      {home && panel && <GoBack onClick={() => setPanel(null)} to="Today" />}
       {home && panel === "fast" && fastTile && <div className="fadein">
       {fastOn && fast && (() => {
         const cs = fastConfirmState(fast.start, fast.confirmedAt, now);
@@ -2172,7 +2176,7 @@ function GroupsView({ data, setData }) {
       <p className="small">Starting it yourself? Press <strong>Start a group</strong>, then send the code to your friends. Got a code from a friend? Press <strong>I have an invite code</strong>.</p>
       <button className="btn solid wide" onClick={() => setMode("create")}>Start a group</button>
       <button className="btn ghost wide" onClick={() => setMode("join")}>I have an invite code</button>
-      {groups.length > 0 && <button className="btn ghost wide" onClick={() => setMode(null)}>Back</button>}
+      {groups.length > 0 && <GoBack onClick={() => setMode(null)} to="the options" />}
     </div>
   );
   return (
@@ -2184,7 +2188,7 @@ function GroupsView({ data, setData }) {
       <SharingToggles scopes={scopes} onChange={setScopes} />
       {err && <p className="alert">{err}</p>}
       <button className="btn solid wide" disabled={busy || !me.trim() || (mode === "create" ? !gname.trim() : !code.trim())} onClick={mode === "create" ? create : join}>{busy ? "One sec…" : mode === "create" ? "Create group" : "Join group"}</button>
-      <button className="btn ghost wide" onClick={() => setMode(groups.length ? null : "choose")}>Back</button>
+      <GoBack onClick={() => setMode(groups.length ? null : "choose")} to="the options" />
     </div>
   );
 }
@@ -2545,7 +2549,7 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
             onAdd={(items, g) => { stage(items, g); setMode(null); setRound((r) => r + 1); }} />
         </div>}
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+          <GoBack onClick={() => setStep(1)} to="which meal" />
           {tray.length > 0 && <button className="btn solid wide" onClick={() => setStep(3)}>Review ({Math.round(sum.cal)} cal)</button>}
         </div>
       </div>}
@@ -2610,7 +2614,7 @@ function AddFood({ onAdd, onCancel, calib, onCalib, recipes, setData, budget, bu
           </div>
         </>
       ) : (
-        <button className="backtoday" onClick={() => setMode(null)}><ChevronLeft size={18} /> Change how I add it</button>
+        <GoBack onClick={() => setMode(null)} to="how I add it" />
       )}
       {mode === "meal" && <MealBuilder meal={meal} setMeal={setMeal} onAdd={onAdd} onCancel={onCancel} calib={calib} onCalib={onCalib} budget={budget} budgetLeft={budgetLeft} />}
       {mode === "recipe" && <Recipes recipes={recipes} setData={setData} meal={meal} setMeal={setMeal} onAdd={onAdd} onCancel={onCancel} />}
@@ -3049,7 +3053,7 @@ function Recipes({ recipes, setData, meal, setMeal, onAdd, onCancel }) {
         </div>
         <MealPick meal={meal} setMeal={setMeal} />
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setPick(null)}>Back</button>
+          <GoBack onClick={() => setPick(null)} to="the list" />
           <button className="btn solid wide" disabled={!n} onClick={() => onAdd([{
             id: crypto.randomUUID(), meal, name: `${pick.name}, ${fmtQty(amt, unit)}`,
             baseName: pick.name, unit, qty: n, per: per.map((v) => +v.toFixed(4)),
@@ -3820,7 +3824,7 @@ Respond with ONLY JSON:
         <button className="bigopt" onClick={() => setMode("list")}>Shopping list{(data.list || []).length ? ` (${(data.list || []).length})` : ""}</button>
         <button className="bigopt" onClick={goSettings}>Lab results<small>{labs.length ? `${labs.length} saved, shaping your meals` : "Add blood work so meals fit it"}</small></button>
       </div>}
-      {mode && <button className="backtoday" onClick={() => setMode(null)}>← Back to Meals</button>}
+      {mode && <GoBack onClick={() => setMode(null)} to="the Meals menu" />}
       {mode === "list" && <Shopping data={data} setData={setData} />}
       {mode === "build" && <SectionBar title="Build my own meal" sub="Add your ingredients one at a time, then log the whole meal" />}
       {mode === "build" && <LogMeal data={data} setData={setData} dayId={today} budget={targets.calories} budgetLeft={remainCal} onDone={() => setMode(null)}
@@ -3853,13 +3857,13 @@ Respond with ONLY JSON:
         <button className="btn accent wide big" onClick={() => build().then(() => setIdeaStep(3))} disabled={busy}>
           {busy ? "Thinking…" : `Ask the coach for three custom ${slot.toLowerCase()} options`}</button>
         <button className="btn ghost wide" onClick={() => setIdeaStep(3)}>Just show me ideas</button>
-        <button className="btn ghost wide" onClick={() => setIdeaStep(1)}>← Change the meal</button>
+        <GoBack onClick={() => setIdeaStep(1)} to="which meal" />
         {err && <p className="alert">{err}</p>}
       </div>}
 
       {ideaStep === 3 && <div className="stepbox">
         <div className="steptitle"><span className="stepnum">3</span>Pick one and press Eat this</div>
-        <button className="chip" style={{ alignSelf: "flex-start" }} onClick={() => setIdeaStep(2)}>← Change what sounds good</button>
+        <GoBack onClick={() => setIdeaStep(2)} to="what sounds good" />
       <div className="glass fadein">
         <div className="mealhead">
           <span className="dot" style={{ background: MEAL_COLOR[slot], boxShadow: `0 0 8px ${MEAL_COLOR[slot]}` }} />
@@ -3976,7 +3980,7 @@ function RoadTab({ data, setData, targets, day, updateDay, dayId, setDayId }) {
 
       {rstep === 1 && ai && (
         <div className="stack fadein">
-          <button className="backtoday" onClick={() => setAi(false)}><ChevronLeft size={18} /> Back</button>
+          <GoBack onClick={() => setAi(false)} to="the other options" />
           <EatingOut remainCal={remainCal} remainP={remainP} onLog={logToday} data={data} setData={setData} noSaved />
         </div>)}
 
@@ -4040,7 +4044,7 @@ function RoadTab({ data, setData, targets, day, updateDay, dayId, setDayId }) {
                       setSaved((x) => ({ ...x, [key]: true }));
                     }}>{saved[key] ? "Saved ✓" : "Save"}</button>
                   </div>
-                  <button className="btn ghost wide" onClick={() => setRstep(2)}>Back</button>
+                  <GoBack onClick={() => setRstep(2)} to="pick an order" />
                 </>)}
               <p className="dim tiny">Numbers are estimates from each place's published nutrition. Menus change, so check the app or board if it matters. Allergy info here is a helper, not a guarantee. Always ask the restaurant.</p>
             </div>
@@ -4739,7 +4743,7 @@ function PrepPanel({ data, setData, dayId, updateDay, onDone }) {
           onCalib={(c) => setData((d) => ({ ...d, calib: [c, ...(d.calib || [])].slice(0, 12) }))}
           onAdd={(items) => { setIngs((x) => [...x, ...items.map((i) => ({ ...i, id: crypto.randomUUID() }))]); setRound((r) => r + 1); }} />
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+          <GoBack onClick={() => setStep(1)} to="name and recipe" />
           <button className="btn solid wide" disabled={!ings.length} onClick={() => setStep(3)}>Next: how many servings</button>
         </div>
       </div>}
@@ -4753,7 +4757,7 @@ function PrepPanel({ data, setData, dayId, updateDay, onDone }) {
         </div>
         <p className="dim small">Whole batch: {tot.calories.toLocaleString()} calories ÷ {Math.max(1, Math.round(+n) || 1)} servings = <strong>{per.calories} calories each</strong>.</p>
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(2)}>Back</button>
+          <GoBack onClick={() => setStep(2)} to="ingredients" />
           <button className="btn solid wide" disabled={!(+n >= 1)} onClick={() => setStep(4)}>Next</button>
         </div>
       </div>}
@@ -4762,7 +4766,7 @@ function PrepPanel({ data, setData, dayId, updateDay, onDone }) {
         <p className="small"><strong>{name.trim() || "Meal prep"}</strong>: {Math.round(+n)} servings, {per.calories} calories and {Math.round(per.protein)}g protein each.</p>
         <p className="dim tiny">When you eat one, tap "Eat one serving" here, or pick it under Eat a meal. I'll count them down for you.</p>
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(3)}>Back</button>
+          <GoBack onClick={() => setStep(3)} to="servings" />
           <button className="btn solid wide" onClick={save}>Save batch</button>
         </div>
       </div>}
@@ -4842,7 +4846,7 @@ function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFo
               </div>)}
           </div>))}
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+          <GoBack onClick={() => setStep(1)} to="macros left" />
           <button className="btn solid wide" onClick={() => setStep(3)}>Next</button>
         </div>
       </div>}
@@ -4862,14 +4866,14 @@ function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFo
           <button className="btn ghost wide" disabled={!newLike.trim()} onClick={addAvoid}>I avoid it</button>
         </div>
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(2)}>Back</button>
+          <GoBack onClick={() => setStep(2)} to="the number check" />
           <button className="btn solid wide" onClick={() => setStep(4)}>Next: what to eat</button>
         </div>
       </div>}
       {step === 4 && <>
         <NextUp data={data} left={left} proteinLeft={targets.protein - m.have.protein} dayId={dayId} updateDay={updateDay} />
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(3)}>Back</button>
+          <GoBack onClick={() => setStep(3)} to="what I know about you" />
           <button className="btn solid wide" onClick={() => setStep(5)}>Next: make me a recipe</button>
         </div>
       </>}
@@ -4897,7 +4901,7 @@ function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFo
           <button className="btn ghost wide" disabled={rbusy} onClick={() => { setRec(null); makeRecipe(); }}>{rbusy ? "Writing…" : "Make a different one"}</button>
         </div>}
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(4)}>Back</button>
+          <GoBack onClick={() => setStep(4)} to="what to eat next" />
           <button className="btn solid wide" onClick={onDone}>Done</button>
         </div>
       </div>}
@@ -4924,7 +4928,7 @@ function WorkoutWizard({ day, dayId, updateDay, weight, recovering, proteinBonus
   const ex = sessionExtra(day.sessions || [], weight, recovering);
   if (lifting) return (
     <div className="stack fadein">
-      <button className="backtoday" onClick={() => setLifting(false)}><ChevronLeft size={18} /> Back</button>
+      <GoBack onClick={() => setLifting(false)} to="the workout choices" />
       <LiftLog {...{ data, setData, dayId, day, updateDay }} />
     </div>);
   return (
@@ -4941,7 +4945,7 @@ function WorkoutWizard({ day, dayId, updateDay, weight, recovering, proteinBonus
       {step === 2 && k && <div className="stepbox">
         <div className="steptitle"><span className="stepnum">2</span>Which part of the body?</div>
         <div className="optlist">{k.focus.map((f) => <button key={f} className={focus === f ? "bigopt on" : "bigopt"} onClick={() => { setFocus(f); setStep(3); }}>{WFOCUS[f]}</button>)}</div>
-        <button className="btn ghost wide" onClick={() => setStep(1)}>Back</button>
+        <GoBack onClick={() => setStep(1)} to="what you did" />
       </div>}
       {step === 3 && k && <div className="stepbox">
         <div className="steptitle"><span className="stepnum">3</span>How long?</div>
@@ -4949,7 +4953,7 @@ function WorkoutWizard({ day, dayId, updateDay, weight, recovering, proteinBonus
         <div className="row"><label style={{ margin: 0 }}>Other (minutes)</label>
           <input className="mini" type="number" inputMode="numeric" min="1" max="600" aria-label="Minutes" value={min} onChange={(e) => setMin(e.target.value === "" ? "" : Math.max(0, Math.min(600, +e.target.value)))} style={{ width: 90 }} /></div>
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(k.focus.length > 1 ? 2 : 1)}>Back</button>
+          <GoBack onClick={() => setStep(k.focus.length > 1 ? 2 : 1)} to={k.focus.length > 1 ? "which part of the body" : "what you did"} />
           <button className="btn solid wide" disabled={!+min} onClick={() => setStep(4)}>Next</button>
         </div>
       </div>}
@@ -4957,7 +4961,7 @@ function WorkoutWizard({ day, dayId, updateDay, weight, recovering, proteinBonus
         <div className="steptitle"><span className="stepnum">4</span>How hard was it?</div>
         <div className="optlist">{WEFFORT.map((e) => <button key={e.n} className={+effort === e.n ? "bigopt on" : "bigopt"} onClick={() => { setEffort(e.n); }}>{e.label}<small>{e.hint}</small></button>)}</div>
         <div className="rowbtns">
-          <button className="btn ghost wide" onClick={() => setStep(3)}>Back</button>
+          <GoBack onClick={() => setStep(3)} to="how long" />
           <button className="btn solid wide" onClick={save}>Log workout</button>
         </div>
       </div>}
@@ -5775,7 +5779,7 @@ function Settings({ data, setData, onSave, sync, syncNow, startSync, joinSync, l
       {!sec && <div className="optlist" style={{ marginTop: 8 }}>
         {SECS.map(([k, l, d]) => <button key={k} className="bigopt" onClick={() => setSec(k)}>{l}<small>{d}</small></button>)}
       </div>}
-      {sec && <button className="backtoday" onClick={() => { setSec(null); setEditing(false); }}>← Back to Settings</button>}
+      {sec && <GoBack onClick={() => { setSec(null); setEditing(false); }} to="Settings" />}
       {sec === "plan" && <>
       {editing && <ProfileForm wizard initial={data.profile} title="Change my answers" cta="Save changes" onSave={(p) => { onSave(p); setEditing(false); }} />}
       {!editing && <>
@@ -6068,7 +6072,7 @@ function ProfileForm({ initial, title, cta, intro, onSave, wizard, look, onLook 
       {step === 0 && <p className="dim small">A few quick questions, like a nutritionist would ask, so your plan fits you. Tap an answer or type. Takes about 2 minutes.</p>}
       {cur.body}
       <div className="row gap">
-        {step > 0 && <button className="btn ghost" onClick={() => setStep(step - 1)}>Back</button>}
+        {step > 0 && <GoBack onClick={() => setStep(step - 1)} to="the last question" />}
         {last
           ? <button className="btn solid wide" disabled={!numsOk} onClick={save}>{cta}</button>
           : <button className="btn solid wide" disabled={!canNext} onClick={() => setStep(step + 1)}>Next</button>}
@@ -6230,6 +6234,9 @@ function Shell({ children, theme, top }) {
         .acttile b { font-size:18px; font-weight:700; }
         .acttile small { font-size:13px; opacity:.7; }
         .acttile.on { background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.5); }
+        .goback { display:flex; align-items:center; justify-content:center; gap:6px; width:100%; margin:10px 0; padding:14px 16px; border-radius:14px; border:2px solid #F5B83D; background:rgba(245,184,61,.16); color:#FFD27A; font-size:16.5px; font-weight:800; cursor:pointer; }
+        .goback.small { width:auto; margin:0; padding:10px 14px; font-size:15px; }
+        .goback:active { background:rgba(245,184,61,.3); }
         .backtoday { display:inline-flex; align-items:center; gap:4px; margin:6px 0 12px; padding:10px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.05); color:inherit; font:inherit; font-size:14px; cursor:pointer; }
         .optlist { display:flex; flex-direction:column; gap:12px; }
         .frq { font-size:26px; line-height:1.2; font-weight:800; margin:6px 0 2px; letter-spacing:-.2px; }
