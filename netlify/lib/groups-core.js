@@ -3,6 +3,8 @@
 // it re-filters that to a fixed whitelist, so a client can't push anything else into a group.
 export const MIN_MEMBERS = 3;            // a group is "ready" at 3; creating alone is allowed, it just waits
 export const MAX_MEMBERS = 20;
+export const OPEN_ID = "d1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1";   // the one shared team everybody on the app is in
+export const OPEN_MAX = 200;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const MAX_STATUS_BYTES = 6000;
 const NUDGE_KINDS = new Set(["check", "cheer"]);
@@ -93,6 +95,20 @@ export async function handle(store, body, ctx = {}) {
     g.members[mid] = { name: me, th: await sha("tok:" + token), joined: now };
     await store.setJSON("g:" + g.id, g);
     return ok({ groupId: g.id, groupName: g.name, memberId: mid, token, count: Object.keys(g.members).length });
+  }
+
+  // The open team: no code. Everyone on the app can join, and everyone sees what members choose to share.
+  if (op === "joinopen") {
+    if (!(await limit("joinopen", 25))) return err(429, "Too many tries. Wait a bit.");
+    const me = cleanName(body.member);
+    if (!me) return err(400, "Add your name first.");
+    const mid = crypto.randomUUID(), token = newToken();
+    let g = await loadGroup(store, OPEN_ID);
+    if (!g) g = { id: OPEN_ID, name: "Team", created: now, creator: mid, locked: false, open: true, inv: await sha("inv:open-team"), members: {} };
+    if (Object.keys(g.members).length >= OPEN_MAX) return err(409, "The team is full.");
+    g.members[mid] = { name: me, th: await sha("tok:" + token), joined: now };
+    await store.setJSON("g:" + g.id, g);
+    return ok({ groupId: g.id, groupName: g.name, memberId: mid, token, count: Object.keys(g.members).length, open: true });
   }
 
   const g = await auth(store, body || {});

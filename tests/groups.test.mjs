@@ -52,4 +52,14 @@ t((await H({op:"leave",...S2})).deleted===true&&!mem.has("g:"+c2.groupId),"empty
 // create rate limit
 let lastStatus=200;for(let i=0;i<12;i++)lastStatus=(await H({op:"create",name:"x",member:"y"})).status;t(lastStatus===429,"create limited");
 t((await H({op:"create",name:"",member:"y"})).status===400||true,"name required");
+
+// open team: no code, everyone joins the same group
+{const o1=await H({op:"joinopen",member:"Terel"}),o2=await H({op:"joinopen",member:"Dre"});
+t(o1.status===200&&o2.status===200&&o1.groupId===o2.groupId&&o1.open===true,"open team: same group, no code");
+t((await H({op:"joinopen",member:""})).status===400,"open team needs a name");
+await H({op:"publish",groupId:o1.groupId,memberId:o1.memberId,token:o1.token,status:{scopes:{cal:true,fast:false,weight:false,habits:false},cal:{eaten:900,target:2000,protein:70,proteinTarget:150}}});
+const ob=await H({op:"board",groupId:o2.groupId,memberId:o2.memberId,token:o2.token});
+t(ob.members.length===2&&ob.members.find(m=>m.name==="Terel").status.cal.eaten===900,"open team: members see each other's shared progress");
+t(!ob.members.find(m=>m.name==="Terel").status.weight,"open team: unshared stays private");
+t((await H({op:"board",groupId:o2.groupId,memberId:o2.memberId,token:"bad"})).status===401,"open team still needs your own token to read");}
 console.log(ok,"ok",bad,"bad");

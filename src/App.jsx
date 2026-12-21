@@ -739,7 +739,7 @@ export default function CutLog() {
   const [tab, setTab] = useState("now");
   const [logView, setLogView] = useState("mine");
   useEffect(() => { window.scrollTo?.(0, 0); }, [tab]);
-  const openCrew = (m) => { window.__crewMode = typeof m === "string" ? m : null; setLogView("group"); setTab("log"); window.scrollTo?.(0, 0); };
+  const openCrew = () => { setTab("team"); window.scrollTo?.(0, 0); };
   const [viewDay, setViewDay] = useState(dayKey());
   const [saveErr, setSaveErr] = useState(false);
   const first = useRef(true);
@@ -814,17 +814,18 @@ export default function CutLog() {
 
   const everLogged = Object.values(data.days || {}).some((d) => (d.foods || []).length);
   const fresh = !everLogged && !seeAll;
-  const TABS = [["now", H("Court", "Today"), COURT ? Dribbble : Timer], ["plan", H("Plays", "Meals"), ChefHat], ["out", "Restaurants", Utensils], ["coach", "Coach", MessageCircle], ["weight", "Stat Book", Scale], ["more", "More", MoreHorizontal], ["log", H("Scores", "History"), CalendarDays], ["setup", H("Locker", "Settings"), Cog]];
+  const TABS = [["now", H("Court", "Today"), COURT ? Dribbble : Timer], ["plan", H("Plays", "Meals"), ChefHat], ["out", "Restaurants", Utensils], ["coach", "Coach", MessageCircle], ["team", "Team", Users], ["weight", "Stat Book", Scale], ["more", "More", MoreHorizontal], ["log", H("Scores", "History"), CalendarDays], ["setup", H("Locker", "Settings"), Cog]];
 
   return (
     <Shell theme={THEME} top={PRO ? <ProTop onSettings={() => setTab("setup")} settingsOn={tab === "setup"} /> : null}>
       {saveErr && <div className="glass pad alert">That change didn’t save. Back up from Setup before closing.</div>}
-      <TabHeader tab={tab} title={tab === "log" ? "History and friends" : (TABS.find((t) => t[0] === tab) || [])[1]} dayId={viewDay} setDayId={setViewDay} onSettings={() => setTab("setup")}
-        sub={{ now: "Your day at a glance", plan: "Ideas for what to eat", out: "Best picks when you're on the road", coach: "Ask anything about your food", weight: "Your numbers, weight and goal", log: "Your past days, your friends and your group", setup: "Your profile and options" }[tab]} />
+      <TabHeader tab={tab} title={tab === "log" ? "History and friends" : tab === "team" ? "Team progress" : (TABS.find((t) => t[0] === tab) || [])[1]} dayId={viewDay} setDayId={setViewDay} onSettings={() => setTab("setup")}
+        sub={{ team: "See how everyone is doing", now: "Your day at a glance", plan: "Ideas for what to eat", out: "Best picks when you're on the road", coach: "Ask anything about your food", weight: "Your numbers, weight and goal", log: "Your past days, your friends and your group", setup: "Your profile and options" }[tab]} />
       {(tab === "weight" || tab === "log") && <ProgressSwitch tab={tab} setTab={setTab} />}
       <PopHost />
       <div key={tab} className="fadein">
         {tab === "now" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, fresh, onSeeAll: () => { try { localStorage.setItem("cutlog:seeall", "1"); } catch { /* fine */ } setSeeAll(true); }, goTab: () => { try { localStorage.setItem("cutlog:setsec", "health"); } catch { /* fine */ } setTab("setup"); setTimeout(() => document.getElementById("fasting-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); } }} />}
+        {tab === "team" && <TeamTab data={data} setData={setData} />}
         {tab === "more" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, view: "more", go: setTab }} />}
         {tab === "out" && <RoadTab data={data} setData={setData} targets={targets} day={day} updateDay={updateDay} dayId={viewDay} setDayId={setViewDay} />}
         {tab === "plan" && <Plan data={data} setData={setData} targets={targets} day={day} updateDay={updateDay} dayId={viewDay} setDayId={setViewDay} goSettings={() => setTab("setup")} />}
@@ -1900,18 +1901,18 @@ function buildStatus(data, scopes, targets, today = dayKey()) {
 const groupErr = (e) => { try { return JSON.parse(e.message).error || e.message; } catch { return e.message || "Something went wrong."; } };
 
 /* ---------- groups UI ---------- */
-function SharingToggles({ scopes, onChange }) {
+function SharingToggles({ scopes, onChange, who = "friends" }) {
   const rows = [["fast", "Fasting clock"], ["weight", "Weight"], ["cal", "Calories and protein"], ["habits", "Daily habits (yes or no)"]];
   return (
     <div className="stack">
-      <label style={{ margin: 0 }}>What friends can see</label>
+      <label style={{ margin: 0 }}>What {who} can see</label>
       {rows.map(([k, l]) => (
         <div key={k} className="row small">
           <span>{l}</span>
           <input type="checkbox" style={{ width: 22, height: 22, flex: "none", margin: 0 }} checked={!!scopes[k]} onChange={(e) => onChange({ ...scopes, [k]: e.target.checked })} />
         </div>
       ))}
-      <p className="dim tiny">Starts as everything. Lab results and points are never shared. The standings only use what you share here. You can change this any time, and anything you switch off stops being sent.</p>
+      <p className="dim tiny">{who === "friends" ? "Starts as everything. " : ""}Lab results and points are never shared. The standings only use what you share here. You can change this any time, and anything you switch off stops being sent.</p>
     </div>
   );
 }
@@ -1965,8 +1966,8 @@ function CrewCard({ data, onOpen }) {
   if (!g) return (
     <div className="glass pad stack">
       <div className="row"><h2>{H("Your crew", "Friends")}</h2></div>
-      <p className="small">Add friends to see their day, cheer them on and compete on the weekly board.</p>
-      <div className="rowbtns"><button className="btn solid" onClick={() => onOpen("create")}>Start a group</button><button className="btn ghost" onClick={() => onOpen("join")}>I have an invite code</button></div>
+      <p className="small">Everyone on the app shares their progress here. No code needed.</p>
+      <button className="btn solid wide" onClick={() => onOpen()}>See everyone's progress</button>
     </div>
   );
   const members = board?.members || [];
@@ -2004,7 +2005,10 @@ function GroupBoard({ g, data, setData }) {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20000); return () => clearInterval(t); }, []);
   const call = (p) => groupsApi({ groupId: g.id, memberId: g.memberId, token: g.token, ...p });
   const patchGroup = (fn) => setData((d) => ({ ...d, groups: (d.groups || []).map((x) => (x.id === g.id ? { ...fn(x), u: Date.now() } : x)) }));
-  const dropLocal = () => setData((d) => ({ ...d, deleted: tombstone(d, "group:" + g.id), groups: (d.groups || []).filter((x) => x.id !== g.id) }));
+  const dropLocal = () => {
+    if (g.open) { try { localStorage.setItem("cutlog:teamleft", "1"); } catch { /* fine */ } setData((d) => ({ ...d, groups: (d.groups || []).filter((x) => x.id !== g.id) })); return; }   // the team has one fixed id, so no tombstone: you can rejoin
+    setData((d) => ({ ...d, deleted: tombstone(d, "group:" + g.id), groups: (d.groups || []).filter((x) => x.id !== g.id) }));
+  };
 
   if (g.lost) return (
     <div className="glass pad stack">
@@ -2046,7 +2050,7 @@ function GroupBoard({ g, data, setData }) {
     <>
       <div className="glass pad stack">
         <div className="row"><h2>{g.name}</h2><button className="chip" onClick={load}>Refresh</button></div>
-        {grp && <p className="dim tiny">{grp.count} {grp.count === 1 ? "person" : "people"}{grp.ready ? "" : ` · works best with 3 or more, send them the invite code`}{grp.locked ? " · closed to new members" : ""}</p>}
+        {grp && <p className="dim tiny">{grp.count} {grp.count === 1 ? "person" : "people"}{grp.ready || g.open ? "" : ` · works best with 3 or more, send them the invite code`}{grp.locked ? " · closed to new members" : ""}</p>}
         {err && <p className="alert">{err}</p>}
         {msg && <p className="alert">{msg}</p>}
       </div>
@@ -2115,7 +2119,7 @@ function GroupBoard({ g, data, setData }) {
               <div className="rowbtns">
                 <button className="chip" disabled={sent[m.id + "check"]} onClick={() => nudge(m.id, "check")}>{sent[m.id + "check"] ? "Sent" : "Check on them"}</button>
                 <button className="chip" disabled={sent[m.id + "cheer"]} onClick={() => nudge(m.id, "cheer")}>{sent[m.id + "cheer"] ? "Sent" : "Cheer"}</button>
-                {grp?.isCreator && <button className="chip" onClick={() => { if (window.confirm(`Remove ${m.name} from the group?`)) run({ op: "remove", target: m.id }); }}>Remove</button>}
+                {grp?.isCreator && !g.open && <button className="chip" onClick={() => { if (window.confirm(`Remove ${m.name} from the group?`)) run({ op: "remove", target: m.id }); }}>Remove</button>}
               </div>
             )}
           </div>
@@ -2123,12 +2127,12 @@ function GroupBoard({ g, data, setData }) {
       })}
 
       <div className="glass pad stack">
-        <SharingToggles scopes={{ ...DEFAULT_SCOPES, ...(g.scopes || {}) }} onChange={(sc) => patchGroup((x) => ({ ...x, scopes: sc }))} />
+        <SharingToggles who={g.open ? "the team" : "friends"} scopes={{ ...DEFAULT_SCOPES, ...(g.scopes || {}) }} onChange={(sc) => patchGroup((x) => ({ ...x, scopes: sc }))} />
       </div>
 
       <div className="glass pad stack">
         <h2>Group</h2>
-        {grp?.isCreator && (
+        {grp?.isCreator && !g.open && (
           <>
             {g.code ? (
               <>
@@ -2142,8 +2146,44 @@ function GroupBoard({ g, data, setData }) {
             </div>
           </>
         )}
-        <button className="btn ghost wide" onClick={() => { if (window.confirm("Leave this group?")) call({ op: "leave" }).catch(() => {}).finally(dropLocal); }}>Leave group</button>
+        <button className="btn ghost wide" onClick={() => { if (window.confirm(g.open ? "Leave the team? You can join again any time." : "Leave this group?")) call({ op: "leave" }).catch(() => {}).finally(dropLocal); }}>{g.open ? "Leave the team" : "Leave group"}</button>
       </div>
+    </>
+  );
+}
+
+/* ---------- Team progress: one open team, no code. Everyone on the app is in it; each person chooses what they share ---------- */
+function TeamTab({ data, setData }) {
+  const g = (data.groups || []).find((x) => !x.lost && x.open);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const tried = useRef(false);
+  const left = () => { try { return localStorage.getItem("cutlog:teamleft") === "1"; } catch { return false; } };
+  const join = async () => {
+    setBusy(true); setErr("");
+    try {
+      const r = await groupsApi({ op: "joinopen", member: data.profile?.name || "Me" });
+      try { localStorage.removeItem("cutlog:teamleft"); } catch { /* fine */ }
+      setData((d) => ({ ...d, groups: [...(d.groups || []).filter((x) => x.id !== r.groupId), { id: r.groupId, name: "Team", memberId: r.memberId, token: r.token, open: true,
+        scopes: { fast: true, weight: false, cal: true, habits: true }, u: Date.now() }] }));
+    } catch (e) { setErr(groupErr(e)); }
+    setBusy(false);
+  };
+  useEffect(() => { if (!g && !tried.current && !left()) { tried.current = true; join(); } }, []);   // eslint-disable-line
+  if (!g) return (
+    <div className="glass pad stack center">
+      <h2>Team progress</h2>
+      <p className="small" style={{ margin: 0 }}>{busy ? "Joining the team…" : left() ? "You left the team." : "Everyone on the app can see each other's progress here."}</p>
+      {err && <p className="alert">{err}</p>}
+      {!busy && <button className="btn solid wide big" onClick={join}>Join the team</button>}
+    </div>
+  );
+  return (
+    <>
+      <div className="glass pad stack">
+        <p className="small" style={{ margin: 0 }}>Everyone on the app is here. You choose what you share, at the bottom of this page. Weight is off until you switch it on.</p>
+      </div>
+      <GroupBoard g={g} data={data} setData={setData} />
     </>
   );
 }
