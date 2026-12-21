@@ -578,7 +578,6 @@ export default function CutLog() {
     return n && n !== d ? { ...n, u: Date.now() } : n;
   }), []);
   const [locked, setLocked] = useState(null);
-  const [welcomed, setWelcomed] = useState(() => { try { return localStorage.getItem("cutlog:welcomed") === "1"; } catch { return true; } });
   const th = data?.theme === "retro" ? "court" : data?.theme;   // the old Desktop '95 look is gone; those logs land on hardwood
   PRO = !th || th === "pro" || th === "bloom";    // the default look: ESPN layout in NBA colors (Lavender shares the layout)
   COURT = th === "court";                          // basketball language (Court, Plays, box score) only on Hardwood
@@ -638,6 +637,7 @@ export default function CutLog() {
 
   // Name + 4-digit code. The account holds a normal sync code, so signing in is "join that sync log".
   const [acct, setAcct] = useState(readAcct);
+  const [seeAll, setSeeAll] = useState(() => { try { return localStorage.getItem("cutlog:seeall") === "1"; } catch { return false; } });
   const [skipLogin, setSkipLogin] = useState(() => { try { return localStorage.getItem("cutlog:nologin") === "1"; } catch { return false; } });
   const finishLogin = useCallback(async (r, fresh, keep = true) => {
     const code = normCode(r.code);
@@ -807,16 +807,13 @@ export default function CutLog() {
   if (!data) return <Shell theme={THEME}><div className="glass pad center"><p className="dim">Waking up…</p></div></Shell>;
   if (!data.profile && !acct && !skipLogin && !localStorage.getItem("cutlog:sync")) return <Shell theme={THEME}>
     <LoginScreen onSignIn={signIn} onCreate={createAccount} onSkip={() => { try { localStorage.setItem("cutlog:nologin", "1"); } catch { /* fine */ } setSkipLogin(true); }} /></Shell>;
-  if (!data.profile && !welcomed) return <Shell theme={THEME}>
-    <Welcome onDone={() => { try { localStorage.setItem("cutlog:welcomed", "1"); } catch { /* fine */ } setWelcomed(true); }} />
-  </Shell>;
   if (!data.profile) return <Shell theme={THEME}>
-    <JoinSync onJoin={joinSync} />
-    <ProfileForm wizard
-      initial={BLANK_PROFILE} look={data.theme || "pro"} onLook={(k) => setData((d) => ({ ...d, theme: k }))}
-      title="Let's build your plan" cta="Start"
-      onSave={(profile) => setData((d) => ({ ...d, profile }))} /></Shell>;
+    <FirstRun name={acct?.name || ""} extra={<JoinSync onJoin={joinSync} />}
+      onSave={(profile, o) => { if (o?.openMeal) { try { localStorage.setItem("cutlog:openmeal", "1"); } catch { /* fine */ } }
+        setData((d) => ({ ...d, profile, ...(o?.fasting ? { fastingOn: true, fastAck: Date.now() } : {}) })); }} /></Shell>;
 
+  const everLogged = Object.values(data.days || {}).some((d) => (d.foods || []).length);
+  const fresh = !everLogged && !seeAll;
   const TABS = [["now", H("Court", "Today"), COURT ? Dribbble : Timer], ["plan", H("Plays", "Meals"), ChefHat], ["out", "Restaurants", Utensils], ["coach", "Coach", MessageCircle], ["weight", "Stat Book", Scale], ["more", "More", MoreHorizontal], ["log", H("Scores", "History"), CalendarDays], ["setup", H("Locker", "Settings"), Cog]];
 
   return (
@@ -827,7 +824,7 @@ export default function CutLog() {
       {(tab === "weight" || tab === "log") && <ProgressSwitch tab={tab} setTab={setTab} />}
       <PopHost />
       <div key={tab} className="fadein">
-        {tab === "now" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, goTab: () => { setTab("setup"); setTimeout(() => document.getElementById("fasting-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); } }} />}
+        {tab === "now" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, fresh, onSeeAll: () => { try { localStorage.setItem("cutlog:seeall", "1"); } catch { /* fine */ } setSeeAll(true); }, goTab: () => { setTab("setup"); setTimeout(() => document.getElementById("fasting-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); } }} />}
         {tab === "more" && <Now {...{ data, setData, dayId: viewDay, setDayId: setViewDay, day, targets, updateDay, openCrew, pullWatch, view: "more", go: setTab }} />}
         {tab === "out" && <RoadTab data={data} setData={setData} targets={targets} day={day} updateDay={updateDay} dayId={viewDay} setDayId={setViewDay} />}
         {tab === "plan" && <Plan data={data} setData={setData} targets={targets} day={day} updateDay={updateDay} dayId={viewDay} setDayId={setViewDay} goSettings={() => setTab("setup")} />}
@@ -837,14 +834,14 @@ export default function CutLog() {
         {tab === "setup" && <Settings data={data} setData={setData} onSave={(p) => setData((d) => ({ ...d, profile: p }))} adaptive={adaptive} useAdaptive={useAdaptive}
           sync={sync} syncNow={syncNow} startSync={startSync} joinSync={joinSync} leaveSync={leaveSync} pullWatch={pullWatch} acct={acct} setAcct={setAcct} createAccount={createAccount} signOut={signOut} tempDevice={tempDevice} keepDevice={keepDevice} />}
       </div>
-      <nav className="dock">
+      {!(fresh && tab === "now") && <nav className="dock">
         {TABS.filter((t) => t[0] !== "log" && t[0] !== "setup" && t[0] !== "weight").map(([id, label, Icon]) => (
           <button key={id} className={(["weight", "log", "setup"].includes(tab) ? "more" : tab) === id ? "dockbtn on" : "dockbtn"} onClick={() => setTab(id)}>
             <Icon size={23} strokeWidth={1.7} /><span>{label}</span>
           </button>
         ))}
         <TrayClock />
-      </nav>
+      </nav>}
     </Shell>
   );
 }
@@ -855,29 +852,106 @@ function TrayClock() {
   return <span className="tray">{t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>;
 }
 
-/* ---------- first screen: what you're signing up for, before any form ---------- */
-function Welcome({ onDone }) {
-  const steps = [
-    ["1", "Answer a few questions", "About 2 minutes. Your goal, allergies and how you eat."],
-    ["2", "Get your daily numbers", "Calories, protein and water, built for you. You can change them."],
-    ["3", "Eat and track your day", "Meals that fit your numbers, picks for the drive-thru, and one tap to log."],
-  ];
-  const extras = [
-    ["Meals that fit you", "Skips your allergies. Swap an ingredient or cook for more people."],
-    ["Restaurants", "The best order at McDonald's, Chipotle, gas stations and more."],
-    ["Fasting timer", "Optional. Off until you turn it on."],
-    ["Friends", "Join with a code. You choose what they can see."],
-  ];
+/* ---------- first run: one simple question per screen, big buttons, then straight to your first meal ---------- */
+function FirstRun({ name, onSave, extra }) {
+  const [p, setP] = useState({ ...BLANK_PROFILE, name: name || "", sex: "", goal: "", pace: 1 });
+  const [i, setI] = useState(0);
+  const [ack, setAck] = useState(false);
+  const [fasting, setFasting] = useState(false);
+  const [askFast, setAskFast] = useState(false);
+  const set = (k, v) => setP((x) => ({ ...x, [k]: v }));
+  const goal = p.goal || "lose";
+  const ageOk = +p.age >= 13 && +p.age <= 100;
+  const aboutOk = (p.sex === "male" || p.sex === "female") && ageOk && +p.heightIn >= 48 && +p.heightIn <= 90;
+  const wtOk = +p.weight >= 80 && +p.weight <= 600 && (goal === "maintain" || (+p.goalWeight >= 80 && +p.goalWeight <= 600));
+  const gate = fastGate({ age: p.age, weight: p.weight, heightIn: p.heightIn });
+  const steps = ["hero", "goal", "about", "weight", "allergy", "eat", ...(aboutOk && wtOk && gate.ok ? ["fast"] : []), "plan"];
+  const key = steps[Math.min(i, steps.length - 1)];
+  const next = () => { setAskFast(false); setI((n) => n + 1); };
+  const back = () => { setAskFast(false); setI((n) => Math.max(0, n - 1)); };
+  const full = { ...p, goal, sex: p.sex || "male", goalWeight: goal === "maintain" ? p.weight : p.goalWeight, pace: goal === "maintain" ? 0 : goal === "gain" ? -0.5 : 1 };
+  const pv = computeTargets({ ...full, weight: wtOk ? +full.weight : 180, goalWeight: wtOk ? +full.goalWeight : 160, age: ageOk ? +p.age : 30, heightIn: +p.heightIn || 69 }, []);
+  const oz = Math.max(16, Math.min(300, waterPlan(full).oz));
+  const finish = (openMeal) => onSave({ ...full, age: +p.age, heightIn: +p.heightIn, weight: +p.weight, goalWeight: +full.goalWeight, waterOz: oz, waterCustom: false, calAdjust: 0, proteinAdjust: 0, meals: 3,
+    allergyNone: !(p.allergies || []).length, dislikesNone: true }, { openMeal, fasting });
+  const ft = Math.floor(p.heightIn / 12), inch = p.heightIn % 12;
+  const tog = (k) => setP((x) => ({ ...x, allergyNone: false, allergies: (x.allergies || []).includes(k) ? x.allergies.filter((y) => y !== k) : [...(x.allergies || []), k] }));
+  const nq = steps.length - 2;   // questions between the hero and the plan
+  const Q = ({ children, sub }) => <><h1 className="frq">{children}</h1>{sub && <p className="dim small" style={{ margin: 0 }}>{sub}</p>}</>;
   return (
-    <div className="glass pad stack">
-      <h1 className="welcomehead">Know exactly what to eat today.</h1>
-      <p className="small">D1 Reload is a food and fasting tracker. It builds your daily calorie and protein goal, finds meals that fit it, and tracks your day.</p>
-      <button className="btn solid wide big" onClick={onDone}>Build my plan</button>
-      {steps.map(([n, t, b]) => <div key={n} className="row gap" style={{ alignItems: "flex-start" }}><span className="stepnum">{n}</span><div><strong>{t}</strong><p className="dim small" style={{ margin: "2px 0 0" }}>{b}</p></div></div>)}
-      <h3 style={{ margin: "8px 0 0" }}>Also inside</h3>
-      {extras.map(([t, b]) => <div key={t}><strong>{t}</strong><p className="dim small" style={{ margin: "2px 0 0" }}>{b}</p></div>)}
-      <p className="dim tiny">This app is not a doctor. If you're under 18, pregnant, or have a health condition, check with a parent or doctor before changing how you eat.</p>
-      <button className="btn solid wide" onClick={onDone}>Build my plan</button>
+    <div className="glass pad stack firstrun">
+      {key !== "hero" && <>
+        <div className="row"><button className="backtoday" style={{ margin: 0 }} onClick={back}>← Back</button><span className="dim small">{key === "plan" ? "Done" : `${i} of ${nq}`}</span></div>
+        <div className="track"><div style={{ width: `${(i / (steps.length - 1)) * 100}%`, background: C.water }} /></div>
+      </>}
+      {key === "hero" && <>
+        <h1 className="welcomehead">Let's set up your plan{name ? `, ${name}` : ""}.</h1>
+        <p style={{ margin: 0 }}>{nq} quick questions. About a minute. Then you log your first meal.</p>
+        <button className="btn solid wide big" onClick={next}>Start</button>
+        <p className="dim tiny" style={{ margin: 0 }}>This app is not a doctor. If you're under 18, pregnant, or have a health condition, check with a parent or doctor before changing how you eat.</p>
+        {extra}
+      </>}
+      {key === "goal" && <>
+        <Q>What do you want to do?</Q>
+        <div className="optlist">{[["lose", "Lose weight"], ["maintain", "Stay where I am"], ["gain", "Gain weight or build muscle"]].map(([k, l]) => (
+          <button key={k} className={p.goal === k ? "bigopt on" : "bigopt"} onClick={() => { set("goal", k); next(); }}>{l}</button>))}</div>
+      </>}
+      {key === "about" && <>
+        <Q sub="This sets your starting calories.">A little about you</Q>
+        <div className="optlist" style={{ flexDirection: "row" }}>{["male", "female"].map((x) => (
+          <button key={x} className={p.sex === x ? "bigopt on" : "bigopt"} style={{ flex: 1, textAlign: "center" }} onClick={() => set("sex", x)}>{x === "male" ? "Male" : "Female"}</button>))}</div>
+        <div><label>How old are you?</label><input className="frin" type="number" inputMode="numeric" value={p.age} onChange={(e) => set("age", e.target.value)} /></div>
+        {p.age !== "" && !ageOk && <p className="alert">Enter an age from 13 to 100.</p>}
+        <div><label>How tall are you?</label><div className="row gap">
+          <input className="frin" aria-label="Feet" type="number" inputMode="numeric" value={ft} onChange={(e) => set("heightIn", (+e.target.value) * 12 + inch)} /><span className="dim">ft</span>
+          <input className="frin" aria-label="Inches" type="number" inputMode="numeric" value={inch} onChange={(e) => set("heightIn", ft * 12 + (+e.target.value))} /><span className="dim">in</span></div></div>
+        <button className="btn solid wide big" disabled={!aboutOk} onClick={next}>Next</button>
+      </>}
+      {key === "weight" && <>
+        <Q>What do you weigh now?</Q>
+        <div className="row gap"><input className="frin" aria-label="Weight in pounds" type="number" inputMode="decimal" value={p.weight} onChange={(e) => set("weight", e.target.value)} /><span className="dim">lb</span></div>
+        {goal !== "maintain" && <div><label>What weight do you want to reach?</label>
+          <div className="row gap"><input className="frin" aria-label="Goal weight in pounds" type="number" inputMode="decimal" value={p.goalWeight} onChange={(e) => set("goalWeight", e.target.value)} /><span className="dim">lb</span></div></div>}
+        {p.weight !== "" && !(+p.weight >= 80 && +p.weight <= 600) && <p className="alert">Weight should be 80 to 600 lb.</p>}
+        <button className="btn solid wide big" disabled={!wtOk} onClick={next}>Next</button>
+      </>}
+      {key === "allergy" && <>
+        <Q sub="Tap all that apply. Meal ideas will stay away from them.">Any food allergies?</Q>
+        <div className="chips">
+          {Object.entries(ALLERGENS).map(([k, a]) => <button key={k} className={(p.allergies || []).includes(k) ? "chip on big" : "chip big"} onClick={() => tog(k)}>{a.label}</button>)}</div>
+        <button className="btn solid wide big" onClick={next}>{(p.allergies || []).length ? "Next" : "None, I'm fine"}</button>
+      </>}
+      {key === "eat" && <>
+        <Q>Do you eat a special way?</Q>
+        <div className="optlist">
+          <button className={p.diet === "none" ? "bigopt on" : "bigopt"} onClick={() => { set("diet", "none"); next(); }}>No, I eat everything</button>
+          {Object.entries(DIETS).map(([k, d]) => <button key={k} className={p.diet === k ? "bigopt on" : "bigopt"} onClick={() => { set("diet", k); next(); }}>{d.label}</button>)}</div>
+      </>}
+      {key === "fast" && <>
+        <Q sub="Eating in a window of the day, like 8 hours. You can change this any time.">Want to try fasting?</Q>
+        {!askFast ? <div className="optlist">
+          <button className="bigopt" onClick={() => setAskFast(true)}>Yes, I want to try it</button>
+          <button className="bigopt" onClick={() => { setFasting(false); next(); }}>Not now<small>You can turn it on later in Settings</small></button>
+          <button className="bigopt" onClick={() => { setFasting(false); next(); }}>Not sure yet</button>
+        </div> : <>
+          <p className="small">Skip fasting if you are pregnant or nursing, have a history of disordered eating, take diabetes or blood-pressure medication, or have any condition where skipping meals is risky, unless your doctor says it's fine. Stop if you feel dizzy, faint, or unwell. Eating on a regular schedule is always a valid choice.</p>
+          <label className="row small" style={{ gap: 8, justifyContent: "flex-start" }}><input type="checkbox" style={{ width: "auto" }} checked={ack} onChange={(e) => setAck(e.target.checked)} /> I've read this and fasting is okay for me</label>
+          <button className="btn solid wide big" disabled={!ack} onClick={() => { setFasting(true); next(); }}>Turn on fasting</button>
+          <button className="btn ghost wide" onClick={() => { setFasting(false); setAskFast(false); }}>Never mind</button></>}
+      </>}
+      {key === "plan" && <>
+        <Q>Your daily plan</Q>
+        {pv.minor
+          ? <p className="cue">You're under 18, so we don't set a calorie cut. These numbers are the fuel your body needs to grow.</p>
+          : <p style={{ margin: 0 }}>{goal === "maintain" ? "These keep your weight steady." : goal === "gain" ? "A small surplus so you gain slowly." : "A steady, safe deficit."} You can change them any time.</p>}
+        <div className="quad">
+          <div className="center"><div className="midnum" style={{ color: C.cal }}>{pv.base.toLocaleString()}</div><div className="dim small">calories a day</div></div>
+          <div className="center"><div className="midnum" style={{ color: C.protein }}>{pv.protein}g</div><div className="dim small">protein a day</div></div>
+        </div>
+        <p className="dim small center" style={{ margin: 0 }}>Water goal: {oz} oz a day{fasting ? ". Fasting tracker is on." : "."}</p>
+        <button className="btn solid wide big" onClick={() => finish(true)}>Log my first meal</button>
+        <button className="btn ghost wide" onClick={() => finish(false)}>Just show me Today</button>
+      </>}
     </div>
   );
 }
@@ -1179,9 +1253,10 @@ function NextStep({ data, day, left, proteinLeft }) {
   );
 }
 
-function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew, goTab, pullWatch, view = "home", go }) {
+function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew, goTab, pullWatch, view = "home", go, fresh, onSeeAll }) {
   const home = view !== "more";
-  const [panel, setPanel] = useState(null);   // the one thing open on Today: meal, workout, fast or water
+  const [panel, setPanel] = useState(() => { try { return home && localStorage.getItem("cutlog:openmeal") === "1" ? "meal" : null; } catch { return null; } });   // the one thing open on Today: meal, workout, fast or water
+  useEffect(() => { try { localStorage.removeItem("cutlog:openmeal"); } catch { /* fine */ } }, []);
   const pick = (k) => setPanel((p) => (p === k ? null : k));
   const [watchInfo, setWatchInfo] = useState(() => { try { return JSON.parse(localStorage.getItem("cutlog:watch")) || null; } catch { return null; } });
   useEffect(() => { const on = (e) => setWatchInfo(e.detail); window.addEventListener("cutlog:watch", on); return () => window.removeEventListener("cutlog:watch", on); }, []);
@@ -1230,6 +1305,15 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
     </div>
   );
 
+  if (home && fresh && isToday && !panel) return (
+    <div className="glass pad center stack firsthero">
+      <h1 className="welcomehead">{new Date().getHours() < 11 ? "Log your breakfast" : "Log your first meal"}</h1>
+      <p style={{ margin: 0 }}>Tap the button, then tell us what you ate. It takes about 30 seconds.</p>
+      <button className="btn solid wide big" onClick={() => setPanel("meal")}>Log my first meal</button>
+      <button className="btn ghost wide" onClick={onSeeAll}>Skip, show me everything</button>
+    </div>
+  );
+
   return (
     <>
       {!home && <>
@@ -1240,7 +1324,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
           <button className="morebtn" onClick={() => go && go("setup")}><b>Settings</b><small>Profile, account, watch, labs</small></button>
         </div>
       </>}
-      {home && isToday && <NextStep data={data} day={day} left={left} proteinLeft={targets.protein - t.p} />}
+      {home && isToday && !panel && <NextStep data={data} day={day} left={left} proteinLeft={targets.protein - t.p} />}
       {!home && isToday && !PRO && <GamesPanel />}
       {!home && data.cycle?.on && data.cycle.start && data.profile?.sex === "female" && <CycleCard cycle={data.cycle} dayId={dayId} />}
       {home && <div className="glass pad">
@@ -6131,7 +6215,15 @@ function Shell({ children, theme, top }) {
         .acttile small { font-size:13px; opacity:.7; }
         .acttile.on { background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.5); }
         .backtoday { display:inline-flex; align-items:center; gap:4px; margin:6px 0 12px; padding:10px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.05); color:inherit; font:inherit; font-size:14px; cursor:pointer; }
-        .optlist { display:flex; flex-direction:column; gap:10px; }
+        .optlist { display:flex; flex-direction:column; gap:12px; }
+        .frq { font-size:26px; line-height:1.2; font-weight:800; margin:6px 0 2px; letter-spacing:-.2px; }
+        .frin { font-size:22px; padding:14px; text-align:center; }
+        .firstrun, .firsthero { gap:16px; padding:22px 18px; }
+        .firsthero { margin-top:18px; }
+        .app .btn.big { font-size:19px; padding:18px; border-radius:16px; }
+        .app .chip.big { font-size:17px; padding:12px 16px; }
+        .app .bigopt { font-size:19px; padding:18px; }
+        .app .firstrun p, .app .firsthero p { font-size:16.5px; }
         .bigopt { padding:16px; border-radius:16px; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.05); color:inherit; font:inherit; font-size:17px; font-weight:600; text-align:left; cursor:pointer; }
         .bigopt small { display:block; margin-top:3px; font-size:13px; font-weight:400; opacity:.7; }
         .bigopt.on { background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.5); }
