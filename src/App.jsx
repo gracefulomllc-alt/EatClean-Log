@@ -865,7 +865,7 @@ function FirstRun({ name, onSave, extra }) {
   const aboutOk = (p.sex === "male" || p.sex === "female") && ageOk && +p.heightIn >= 48 && +p.heightIn <= 90;
   const wtOk = +p.weight >= 80 && +p.weight <= 600 && (goal === "maintain" || (+p.goalWeight >= 80 && +p.goalWeight <= 600));
   const gate = fastGate({ age: p.age, weight: p.weight, heightIn: p.heightIn });
-  const steps = ["hero", "goal", "about", "weight", "allergy", "eat", ...(aboutOk && wtOk && gate.ok ? ["fast"] : []), "plan"];
+  const steps = ["hero", "goal", "about", "weight", "allergy", "eat", "macros", ...(aboutOk && wtOk && gate.ok ? ["fast"] : []), "plan"];
   const key = steps[Math.min(i, steps.length - 1)];
   const next = () => { setAskFast(false); setI((n) => n + 1); };
   const back = () => { setAskFast(false); setI((n) => Math.max(0, n - 1)); };
@@ -873,7 +873,7 @@ function FirstRun({ name, onSave, extra }) {
   const pv = computeTargets({ ...full, weight: wtOk ? +full.weight : 180, goalWeight: wtOk ? +full.goalWeight : 160, age: ageOk ? +p.age : 30, heightIn: +p.heightIn || 69 }, []);
   const oz = Math.max(16, Math.min(300, waterPlan(full).oz));
   const finish = (openMeal) => onSave({ ...full, age: +p.age, heightIn: +p.heightIn, weight: +p.weight, goalWeight: +full.goalWeight, waterOz: oz, waterCustom: false, calAdjust: 0, proteinAdjust: 0, meals: 3,
-    allergyNone: !(p.allergies || []).length, dislikesNone: true }, { openMeal, fasting });
+    allergyNone: !(p.allergies || []).length, dislikesNone: true, trackMacros: p.trackMacros === true }, { openMeal, fasting });
   const ft = Math.floor(p.heightIn / 12), inch = p.heightIn % 12;
   const tog = (k) => setP((x) => ({ ...x, allergyNone: false, allergies: (x.allergies || []).includes(k) ? x.allergies.filter((y) => y !== k) : [...(x.allergies || []), k] }));
   const nq = steps.length - 2;   // questions between the hero and the plan
@@ -927,6 +927,14 @@ function FirstRun({ name, onSave, extra }) {
           <button className={p.diet === "none" ? "bigopt on" : "bigopt"} onClick={() => { set("diet", "none"); next(); }}>No, I eat everything</button>
           {Object.entries(DIETS).map(([k, d]) => <button key={k} className={p.diet === k ? "bigopt on" : "bigopt"} onClick={() => { set("diet", k); next(); }}>{d.label}</button>)}</div>
       </>}
+      {key === "macros" && <>
+        <Q sub="Macros are protein, carbs and fat. Counting them gives you a daily goal for each one.">Do you want to count macros?</Q>
+        <div className="optlist">
+          <button className={p.trackMacros === true ? "bigopt on" : "bigopt"} onClick={() => { set("trackMacros", true); next(); }}>Yes, count protein, carbs and fat</button>
+          <button className={p.trackMacros === false ? "bigopt on" : "bigopt"} onClick={() => { set("trackMacros", false); next(); }}>No, just calories and protein<small>Simpler. You can add macros later in Settings.</small></button>
+          <button className="bigopt" onClick={() => { set("trackMacros", false); next(); }}>Not sure yet<small>We'll keep it simple. You can switch it on any time.</small></button>
+        </div>
+      </>}
       {key === "fast" && <>
         <Q sub="Eating in a window of the day, like 8 hours. You can change this any time.">Want to try fasting?</Q>
         {!askFast ? <div className="optlist">
@@ -948,6 +956,10 @@ function FirstRun({ name, onSave, extra }) {
           <div className="center"><div className="midnum" style={{ color: C.cal }}>{pv.base.toLocaleString()}</div><div className="dim small">calories a day</div></div>
           <div className="center"><div className="midnum" style={{ color: C.protein }}>{pv.protein}g</div><div className="dim small">protein a day</div></div>
         </div>
+        {p.trackMacros === true && <div className="quad">
+          <div className="center"><div className="midnum" style={{ color: C.carbs }}>{pv.carbs}g</div><div className="dim small">carbs a day</div></div>
+          <div className="center"><div className="midnum" style={{ color: C.fat }}>{pv.fat}g</div><div className="dim small">fat a day</div></div>
+        </div>}
         <p className="dim small center" style={{ margin: 0 }}>Water goal: {oz} oz a day{fasting ? ". Fasting tracker is on." : "."}</p>
         <button className="btn solid wide big" onClick={() => finish(true)}>Log my first meal</button>
         <button className="btn ghost wide" onClick={() => finish(false)}>Just show me Today</button>
@@ -1348,6 +1360,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
         </div>
         <div className="bars">
           <Bar label="Protein" have={t.p} want={targets.protein} color={C.protein} />
+          {data.profile?.trackMacros === true && <><Bar label="Carbs" have={t.c} want={targets.carbs} color={C.carbs} /><Bar label="Fat" have={t.ft} want={targets.fat} color={C.fat} /></>}
         </div>
       </div>}
 
@@ -4824,8 +4837,8 @@ function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFo
         <div className="bars">
           <Bar label="Calories" have={m.have.calories} want={m.want.calories} color={C.cal} />
           <Bar label="Protein" have={m.have.protein} want={m.want.protein} color={C.protein} />
-          <Bar label="Carbs" have={m.have.carbs} want={m.want.carbs} color={C.carbs} />
-          <Bar label="Fat" have={m.have.fat} want={m.want.fat} color={C.fat} />
+          {data.profile?.trackMacros !== false && <><Bar label="Carbs" have={m.have.carbs} want={m.want.carbs} color={C.carbs} />
+          <Bar label="Fat" have={m.have.fat} want={m.want.fat} color={C.fat} /></>}
         </div>
         <button className="btn solid wide" onClick={() => setStep(2)}>Next: check my numbers</button>
         <button className="btn ghost wide" onClick={onDone}>Close</button>
@@ -5783,6 +5796,14 @@ function Settings({ data, setData, onSave, sync, syncNow, startSync, joinSync, l
       {sec === "plan" && <>
       {editing && <ProfileForm wizard initial={data.profile} title="Change my answers" cta="Save changes" onSave={(p) => { onSave(p); setEditing(false); }} />}
       {!editing && <>
+      <div className="glass pad stack">
+        <h2>Count macros</h2>
+        <p className="dim small" style={{ margin: 0 }}>Macros are protein, carbs and fat. When this is on, Today shows a goal for each one.</p>
+        <div className="optlist" style={{ flexDirection: "row" }}>
+          {[[true, "Yes, count them"], [false, "No, keep it simple"]].map(([v, l]) => (
+            <button key={String(v)} className={(data.profile?.trackMacros === true) === v ? "bigopt on" : "bigopt"} style={{ flex: 1, textAlign: "center" }} onClick={() => onSave({ ...data.profile, trackMacros: v })}>{l}</button>))}
+        </div>
+      </div>
       <div className="glass pad stack">
         <h2>Look</h2>
         <div className="chips">
