@@ -17,4 +17,28 @@ t(r.food?.name === "Nutco Crunchy peanut butter" && r.food.m[0] === 590 && r.foo
 mode = "none"; r = await ask("99999999999");
 t(r.food === null && /Not in the database/.test(r.reason), "unknown code gives a plain message");
 r = await ask("12"); t(r.food === null && /barcode/.test(r.reason), "too short");
+
+// search: generic + brand-name label data + Open Food Facts, one slow source cannot break it
+{
+  const sask = async (q) => h(new Request("http://x/api/food", { method: "POST", body: JSON.stringify({ op: "search", query: q }) }));
+  const usda = (types) => (types.includes("Branded")
+    ? { foods: [{ description: "HONEY BUN", brandName: "LITTLE DEBBIE", servingSize: 114, servingSizeUnit: "g", householdServingFullText: "1 PASTRY", foodNutrients: [{ nutrientId: 1008, value: 421 }, { nutrientId: 1003, value: 4.4 }, { nutrientId: 1005, value: 52.6 }, { nutrientId: 1004, value: 21.1 }] }] }
+    : { foods: [{ description: "SWEET ROLL, CINNAMON", foodNutrients: [{ nutrientId: 1008, value: 350 }, { nutrientId: 1003, value: 6 }, { nutrientId: 1005, value: 50 }, { nutrientId: 1004, value: 14 }] }] });
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("openfoodfacts")) return reply({ products: [
+      { product_name: "Honey Bun", brands: "Little Debbie", serving_quantity: 114, countries_tags: ["en:united-states"], nutriments: { "energy-kcal_100g": 421, proteins_100g: 4.4, carbohydrates_100g: 52.6, fat_100g: 21.1 } },
+      { product_name: "Iced Honey Bun", brands: "Mrs Freshley's", countries_tags: ["en:united-states"], nutriments: { "energy-kcal_100g": 400, proteins_100g: 4, carbohydrates_100g: 50, fat_100g: 20 } },
+      { product_name: "No calories", brands: "X", nutriments: {} }] });
+    return reply(usda(String(url)));
+  };
+  let d = await (await sask("honey bun")).json();
+  t(d.foods.length === 1 && d.foods[0].name === "Sweet roll, cinnamon", "generic lab foods still returned");
+  t(d.branded.length === 2 && d.branded[0].brand === "Little debbie" && d.branded[0].s.g === 114 && d.branded[0].size === "1 pastry", "brand label data with serving, duplicates merged: " + JSON.stringify(d.branded.map((x) => x.name)));
+  t(d.branded.every((x) => x.m[0] > 0), "no zero-calorie junk");
+  globalThis.fetch = async (url) => { if (String(url).includes("openfoodfacts")) throw new Error("down"); return reply(usda(String(url))); };
+  d = await (await sask("honey bun")).json();
+  t(d.foods.length === 1 && d.branded.length === 1, "Open Food Facts being down does not break the search");
+  globalThis.fetch = async () => new Response("no", { status: 429 });
+  const e = await sask("honey bun"); t(e.status === 429, "all sources failing keeps the rate-limit signal");
+}
 console.log(`${ok} ok ${bad} bad`); process.exit(bad ? 1 : 0);

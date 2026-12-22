@@ -14,6 +14,8 @@ import { macrosLeft, checkDay, weightInfo, knowledge, topFoods, taste, recipePro
 import { KINDS as WK, FOCUS as WFOCUS, EFFORT as WEFFORT, DURATIONS as WDUR, newSession, netCal, sessionExtra, kindsOf, describeSession } from "./training.js";
 import { decodeFrame } from "./barcode.js";
 import { MORE_FOODS, COMMON_NAMES, ingredientClass, isAddon } from "./ingredients.js";
+import { SNACKS } from "./snacks.js";
+import { typicalServing, measureOf, plural } from "./portions.js";
 import { scaleIngredient, tagsFor, TAG_FILTERS, swapsFor, applySwaps } from "./mealTools.js";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -337,6 +339,8 @@ const FOODS = [
 ];
 
 FOODS.push(...MORE_FOODS.filter((f) => !FOODS.some((x) => x.n === f.n)));
+FOODS.push(...SNACKS.filter((f) => !FOODS.some((x) => x.n === f.n)));
+let MEASURE = "weigh";   // "serving" for people who go by portions instead of a scale, set each render
 let USUAL_FOODS = [];   // ingredients you log most, set each render, shown first in the ingredient dropdown
 
 const MEALS = ["Breakfast", "Lunch", "Dinner", "Snack"];
@@ -789,6 +793,7 @@ export default function CutLog() {
     return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => FOODS.find((f) => f.n === k)).filter(Boolean).slice(0, 6);
   }, [data?.days]);
   USUAL_FOODS = usual;
+  MEASURE = measureOf(data?.profile);
   GRADE_CTX = { goal: data?.profile ? goalOf(data.profile) : "lose", targetCal: todayTargets?.calories || 2000, labs: labFocus(data?.labs) };
   useEffect(() => {
     if (!data?.groups?.length || !todayTargets) return;
@@ -866,7 +871,7 @@ function FirstRun({ name, onSave, extra }) {
   const aboutOk = (p.sex === "male" || p.sex === "female") && ageOk && +p.heightIn >= 48 && +p.heightIn <= 90;
   const wtOk = +p.weight >= 80 && +p.weight <= 600 && (goal === "maintain" || (+p.goalWeight >= 80 && +p.goalWeight <= 600));
   const gate = fastGate({ age: p.age, weight: p.weight, heightIn: p.heightIn });
-  const steps = ["hero", "goal", "about", "weight", "allergy", "eat", "macros", ...(aboutOk && wtOk && gate.ok ? ["fast"] : []), "plan"];
+  const steps = ["hero", "goal", "about", "weight", "allergy", "eat", "macros", "measure", ...(aboutOk && wtOk && gate.ok ? ["fast"] : []), "plan"];
   const key = steps[Math.min(i, steps.length - 1)];
   const next = () => { setAskFast(false); setI((n) => n + 1); };
   const back = () => { setAskFast(false); setI((n) => Math.max(0, n - 1)); };
@@ -874,7 +879,7 @@ function FirstRun({ name, onSave, extra }) {
   const pv = computeTargets({ ...full, weight: wtOk ? +full.weight : 180, goalWeight: wtOk ? +full.goalWeight : 160, age: ageOk ? +p.age : 30, heightIn: +p.heightIn || 69 }, []);
   const oz = Math.max(16, Math.min(300, waterPlan(full).oz));
   const finish = (openMeal) => onSave({ ...full, age: +p.age, heightIn: +p.heightIn, weight: +p.weight, goalWeight: +full.goalWeight, waterOz: oz, waterCustom: false, calAdjust: 0, proteinAdjust: 0, meals: 3,
-    allergyNone: !(p.allergies || []).length, dislikesNone: true, trackMacros: p.trackMacros === true }, { openMeal, fasting });
+    allergyNone: !(p.allergies || []).length, dislikesNone: true, trackMacros: p.trackMacros === true, measure: p.measure === "weigh" ? "weigh" : "serving" }, { openMeal, fasting });
   const ft = Math.floor(p.heightIn / 12), inch = p.heightIn % 12;
   const tog = (k) => setP((x) => ({ ...x, allergyNone: false, allergies: (x.allergies || []).includes(k) ? x.allergies.filter((y) => y !== k) : [...(x.allergies || []), k] }));
   const nq = steps.length - 2;   // questions between the hero and the plan
@@ -934,6 +939,13 @@ function FirstRun({ name, onSave, extra }) {
           <button className={p.trackMacros === true ? "bigopt on" : "bigopt"} onClick={() => { set("trackMacros", true); next(); }}>Yes, count protein, carbs and fat</button>
           <button className={p.trackMacros === false ? "bigopt on" : "bigopt"} onClick={() => { set("trackMacros", false); next(); }}>No, just calories and protein<small>Simpler. You can add macros later in Settings.</small></button>
           <button className="bigopt" onClick={() => { set("trackMacros", false); next(); }}>Not sure yet<small>We'll keep it simple. You can switch it on any time.</small></button>
+        </div>
+      </>}
+      {key === "measure" && <>
+        <Q sub="No scale is fine. We'll use normal serving sizes, like a cup of rice or a palm of chicken.">Do you weigh your food?</Q>
+        <div className="optlist">
+          <button className={p.measure === "weigh" ? "bigopt on" : "bigopt"} onClick={() => { set("measure", "weigh"); next(); }}>Yes, I use a food scale<small>You pick grams or ounces.</small></button>
+          <button className={p.measure === "serving" ? "bigopt on" : "bigopt"} onClick={() => { set("measure", "serving"); next(); }}>No, I go by servings<small>You pick how many servings. Less exact, much easier.</small></button>
         </div>
       </>}
       {key === "fast" && <>
@@ -1239,15 +1251,27 @@ function SectionBar({ title, sub, right, id }) {
 function GoBack({ onClick, to, small }) {
   return <button type="button" className={small ? "goback small" : "goback"} onClick={onClick}><ChevronLeft size={20} /> (Go back{to ? ` to ${to}` : ""})</button>;
 }
-function Fold({ id, title, sub, right, defaultOpen = true, children }) {
+// A list of drop-downs where only one is open at a time. Pass open/setOpen to control it from outside.
+const AccCtx = React.createContext(null);
+function Accordion({ open, setOpen, children }) {
+  const [own, setOwn] = useState(null);
+  const v = setOpen ? { open, set: setOpen } : { open: own, set: setOwn };
+  return <AccCtx.Provider value={v}>{children}</AccCtx.Provider>;
+}
+function Fold({ id, title, sub, right, defaultOpen = true, icon: Icon, children }) {
+  const acc = React.useContext(AccCtx);
   const key = "cutlog:fold:" + id;
-  const [open, setOpen] = useState(() => { try { const v = localStorage.getItem(key); return v === null ? defaultOpen : v === "1"; } catch { return defaultOpen; } });
-  const toggle = () => { const n = !open; setOpen(n); try { localStorage.setItem(key, n ? "1" : "0"); } catch { /* fine */ } };
+  const [openLocal, setOpenLocal] = useState(() => { try { const v = localStorage.getItem(key); return v === null ? defaultOpen : v === "1"; } catch { return defaultOpen; } });
+  const open = acc ? acc.open === id : openLocal;
+  const toggle = () => {
+    if (acc) { acc.set(open ? null : id); return; }
+    const n = !open; setOpenLocal(n); try { localStorage.setItem(key, n ? "1" : "0"); } catch { /* fine */ }
+  };
   return (
-    <section className="fold">
+    <section className={open ? "fold open" : "fold"}>
       <button type="button" className="secbar foldhead" aria-expanded={open} onClick={toggle}>
-        <div><div className="sectitle">{title}</div>{sub && <div className="secsub">{sub}</div>}</div>
-        <div className="secright mono">{right ? `${right} ` : ""}<span className="chev" aria-hidden="true">▾</span> <span className="foldhint">{open ? "Tap to close" : "Tap to open"}</span></div>
+        <div className="foldt">{Icon && <Icon size={26} />}<div><div className="sectitle">{title}</div>{sub && <div className="secsub">{sub}</div>}</div></div>
+        <div className="secright mono">{right ? `${right} ` : ""}<span className="chev" aria-hidden="true">{open ? "▴" : "▾"}</span>{!acc && <> <span className="foldhint">{open ? "Tap to close" : "Tap to open"}</span></>}</div>
       </button>
       {open && <div className="foldbody">{children}</div>}
     </section>
@@ -1275,6 +1299,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
   const [panel, setPanel] = useState(() => { try { return home && localStorage.getItem("cutlog:openmeal") === "1" ? "meal" : null; } catch { return null; } });   // the one thing open on Today: meal, workout, fast or water
   useEffect(() => { try { localStorage.removeItem("cutlog:openmeal"); } catch { /* fine */ } }, []);
   const pick = (k) => setPanel((p) => (p === k ? null : k));
+  const [moreOpen, setMoreOpen] = useState(null);
   const [watchInfo, setWatchInfo] = useState(() => { try { return JSON.parse(localStorage.getItem("cutlog:watch")) || null; } catch { return null; } });
   useEffect(() => { const on = (e) => setWatchInfo(e.detail); window.addEventListener("cutlog:watch", on); return () => window.removeEventListener("cutlog:watch", on); }, []);
   const watchOn = !!(watchInfo && watchInfo.n > 0) || Object.values(data.days || {}).some((d) => (d.sessions || []).some((x) => x.src === "watch"));
@@ -1332,18 +1357,18 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
   );
 
   return (
-    <>
+    <Accordion open={home ? panel : moreOpen} setOpen={home ? setPanel : setMoreOpen}>
       {!home && <>
-        <p className="dim small" style={{ margin: "2px 2px 10px" }}>Everything else lives here, so Today stays simple.</p>
+        <p className="dim small" style={{ margin: "2px 2px 10px" }}>Pick what you want to look at.</p>
         <div className="morelinks">
           <button className="morebtn" onClick={() => go && go("weight")}><b>Stat Book</b><small>Weight and progress</small></button>
+          <button className="morebtn" onClick={() => go && go("team")}><b>Team progress</b><small>See how everyone is doing</small></button>
           <button className="morebtn" onClick={() => go && go("log")}><b>History and friends</b><small>Past days and your group</small></button>
           <button className="morebtn" onClick={() => go && go("setup")}><b>Settings</b><small>Profile, account, watch, labs</small></button>
         </div>
       </>}
-      {home && isToday && !panel && <NextStep data={data} day={day} left={left} proteinLeft={targets.protein - t.p} />}
-      {!home && isToday && !PRO && <GamesPanel />}
-      {!home && data.cycle?.on && data.cycle.start && data.profile?.sex === "female" && <CycleCard cycle={data.cycle} dayId={dayId} />}
+      {!home && isToday && !PRO && <Fold id="games" title="Games" sub="Today's games" defaultOpen={false}><GamesPanel /></Fold>}
+      {!home && data.cycle?.on && data.cycle.start && data.profile?.sex === "female" && <Fold id="cycle" title="Cycle" sub="Where you are in your cycle" defaultOpen={false}><CycleCard cycle={data.cycle} dayId={dayId} /></Fold>}
       {home && <div className="glass pad">
         <div className="fuelhead">
           <div>
@@ -1365,8 +1390,28 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
         </div>
       </div>}
 
-      {home && panel && <GoBack onClick={() => setPanel(null)} to="Today" />}
-      {home && panel === "fast" && fastTile && <div className="fadein">
+      {home && fastTile && fastOn && fast && <button type="button" className="fastclock" onClick={() => setPanel("fast")}><Timer size={22} /> Fasting {fmtHM(now - fast.start)}{st?.name ? ` · ${st.name}` : ""}{checkDue ? " · check in" : ""}</button>}
+      {home && <>
+      <div className="actq">What do you want to do?</div>
+      <Fold id="meal" title="Eat a meal" sub="Log what you ate" icon={Plus} defaultOpen={false}>
+      <LogMeal data={data} setData={setData} dayId={dayId} budget={targets.calories} budgetLeft={left} onDone={() => setPanel(null)}
+        commit={(items, grade) => {
+          // A shared mealId groups these items so a grade (if any) can attach to the right ones,
+          // even for a one-item "meal" — grading a single food should still show its verdict.
+          const mealId = crypto.randomUUID();
+          updateDay(dayId, (d) => ({ ...d, foods: [...d.foods, ...items.map((i) => ({ at: stampFor(dayId), ...i, mealId, u: Date.now() }))],
+            grades: grade ? { ...(d.grades || {}), [mealId]: { ...grade, at: Date.now() } } : d.grades }));
+          if (items.some((i) => i.prepId)) setData((d) => ({ ...d, preps: countEaten(d.preps || [], items) }));
+          pop({ calories: items.reduce((a, f) => a + (+f.calories || 0), 0), protein: items.reduce((a, f) => a + (+f.protein || 0), 0) });
+        }} />
+      </Fold>
+      <Fold id="workout" title="Log a workout" sub={(day.sessions || []).length || (day.lifts || []).length ? "Logged today" : "Lifting, cardio, sports"} icon={Dumbbell} defaultOpen={false}>
+      <div className="stack fadein">
+        <WorkoutWizard day={day} dayId={dayId} updateDay={updateDay} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} onDone={() => setPanel(null)} data={data} setData={setData} />
+      </div>
+      </Fold>
+      {fastTile && <Fold id="fast" title="Fasting" sub={fast && fastOn ? (checkDue ? "Check in" : `${fmtHM(now - fast.start)} · ${st?.name || ""}`) : "Start or end a fast"} icon={Timer} defaultOpen={false}>
+      <div className="fadein">
       {fastOn && fast && (() => {
         const cs = fastConfirmState(fast.start, fast.confirmedAt, now);
         if (cs.state !== "due" && cs.state !== "unconfirmed") return null;
@@ -1446,41 +1491,17 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
           <p className="dim tiny pad">Rough averages. Your own switchover depends on your last meal, your training, and how depleted you already were. Timing is based on standard human physiology and varies a lot. After 24 hours the extra benefit is small and the risks grow, so breaking the fast on plan is the win.</p>
         </div>
       )}
-      </div>}
-
-      {home && <>
-      {!panel && <div className="actq">What are you doing?</div>}
-      {!panel && <div className="actgrid">
-        <button className={panel === "meal" ? "acttile on" : "acttile"} onClick={() => pick("meal")}>
-          <Plus size={26} /><b>Eat a meal</b><small>Log what you ate</small></button>
-        <button className={panel === "workout" ? "acttile on" : "acttile"} onClick={() => pick("workout")}>
-          <Dumbbell size={26} /><b>Workout</b><small>{(day.sessions || []).length || (day.lifts || []).length ? "Logged today" : "Log a workout"}</small></button>
-        {fastTile && <button className={panel === "fast" ? "acttile on" : "acttile"} onClick={() => pick("fast")}>
-          <Timer size={26} /><b>Fasting</b><small>{fast && fastOn ? (checkDue ? "Check in" : `${fmtHM(now - fast.start)} · ${st?.name || ""}`) : "Not fasting"}</small></button>}
-        <button className={panel === "water" ? "acttile on" : "acttile"} onClick={() => pick("water")}>
-          <Droplets size={26} /><b>Drink water</b><small>{waterHave} of {waterGoal} oz</small></button>
-        <button className={panel === "prep" ? "acttile on" : "acttile"} style={{ gridColumn: "1 / -1", minHeight: 0 }} onClick={() => pick("prep")}>
-          <ChefHat size={26} /><b>Meal prep</b><small>{(data.preps || []).length ? `${(data.preps || []).reduce((a, p) => a + servingsLeft(p), 0)} servings ready` : "Plan a batch and split it into servings"}</small></button>
-        <button className="acttile" style={{ gridColumn: "1 / -1", minHeight: 0 }} onClick={() => pick("agent")}>
-          <Bot size={26} /><b>Check my day</b><small>Your macros, a check on the numbers, and what to eat next</small></button>
-      </div>}
-
-      {panel === "meal" && <LogMeal data={data} setData={setData} dayId={dayId} budget={targets.calories} budgetLeft={left} onDone={() => setPanel(null)}
-        commit={(items, grade) => {
-          // A shared mealId groups these items so a grade (if any) can attach to the right ones,
-          // even for a one-item "meal" — grading a single food should still show its verdict.
-          const mealId = crypto.randomUUID();
-          updateDay(dayId, (d) => ({ ...d, foods: [...d.foods, ...items.map((i) => ({ at: stampFor(dayId), ...i, mealId, u: Date.now() }))],
-            grades: grade ? { ...(d.grades || {}), [mealId]: { ...grade, at: Date.now() } } : d.grades }));
-          if (items.some((i) => i.prepId)) setData((d) => ({ ...d, preps: countEaten(d.preps || [], items) }));
-          pop({ calories: items.reduce((a, f) => a + (+f.calories || 0), 0), protein: items.reduce((a, f) => a + (+f.protein || 0), 0) });
-        }} />}
-      {panel === "workout" && <div className="stack fadein">
-        <WorkoutWizard day={day} dayId={dayId} updateDay={updateDay} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} onDone={() => setPanel(null)} data={data} setData={setData} />
-      </div>}
-      {panel === "water" && <div className="fadein">{waterBox}</div>}
-      {panel === "prep" && <PrepPanel data={data} setData={setData} dayId={dayId} updateDay={updateDay} onDone={() => setPanel(null)} />}
-      {panel === "agent" && <AgentPanel data={data} setData={setData} day={day} dayId={dayId} targets={targets} left={left} removeFood={removeFood} updateDay={updateDay} onDone={() => setPanel(null)} />}
+      </div>
+      </Fold>}
+      <Fold id="water" title="Drink water" sub={`${waterHave} of ${waterGoal} oz`} icon={Droplets} defaultOpen={false}>
+      <div className="fadein">{waterBox}</div>
+      </Fold>
+      <Fold id="prep" title="Meal prep" sub={(data.preps || []).length ? `${(data.preps || []).reduce((a, p) => a + servingsLeft(p), 0)} servings ready` : "Plan a batch and split it into servings"} icon={ChefHat} defaultOpen={false}>
+      <PrepPanel data={data} setData={setData} dayId={dayId} updateDay={updateDay} onDone={() => setPanel(null)} />
+      </Fold>
+      <Fold id="agent" title="Check my day" sub="Macros, a check on the numbers, what to eat next" icon={Bot} defaultOpen={false}>
+      <AgentPanel data={data} setData={setData} day={day} dayId={dayId} targets={targets} left={left} removeFood={removeFood} updateDay={updateDay} onDone={() => setPanel(null)} />
+      </Fold>
       </>}
 
       {!home && <>
@@ -1491,8 +1512,8 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
           <Bar label="Fat" have={t.ft} want={targets.fat} color={C.fat} />
         </div></div>
       </Fold>
-      <ActivityTipCard day={day} data={data} targets={targets} />
-      {isToday && <NextUp data={data} left={left} proteinLeft={targets.protein - t.p} dayId={dayId} updateDay={updateDay} />}
+      <Fold id="tip" title="What today's activity means" sub="How your movement affects eating" defaultOpen={false}><ActivityTipCard day={day} data={data} targets={targets} /></Fold>
+      {isToday && <Fold id="nextup" title="What to eat next" sub="Ideas that fit what you have left" defaultOpen={false}><NextUp data={data} left={left} proteinLeft={targets.protein - t.p} dayId={dayId} updateDay={updateDay} /></Fold>}
       </>}
 
       {!home && (() => {
@@ -1543,6 +1564,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       </Fold>}
 
       {!home && data.favorites.length > 0 && (
+        <Fold id="favs" title="My favorites" sub="Tap one to add it to today" defaultOpen={false}>
         <div className="chips">
           {data.favorites.map((f) => (
             <button key={f.name} className="chip"
@@ -1552,6 +1574,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
             </button>
           ))}
         </div>
+        </Fold>
       )}
 
 
@@ -1589,10 +1612,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       {!home && watchOn && <Fold id="watch" title="Your watch" sub="Steps, sleep and workouts it sent" defaultOpen={false} right={day.steps ? `${Number(day.steps).toLocaleString()} steps` : ""}>
         <WatchCard day={day} pullWatch={pullWatch} />
       </Fold>}
-      {!home && isToday && <Fold id="friends" title="Friends" sub="Your group and the weekly board" defaultOpen={false}>
-        <CrewCard data={data} onOpen={openCrew} />
-      </Fold>}
-    </>
+    </Accordion>
   );
 }
 
@@ -3437,7 +3457,7 @@ The macro numbers are PER SERVING, exactly as the panel states them.` }]);
 function WeighIt({ meal, setMeal, onAdd, onCancel, hideMeal, focus = false, cta = "Add to meal" }) {
   const [q, setQ] = useState(""); const [pick, setPick] = useState(null);
   const [amt, setAmt] = useState(""); const [unit, setUnit] = useState("g"); const [raw, setRaw] = useState(false);
-  const [remote, setRemote] = useState([]); const [searching, setSearching] = useState(false); const [searchErr, setSearchErr] = useState("");
+  const [remote, setRemote] = useState([]); const [branded, setBranded] = useState([]); const [searching, setSearching] = useState(false); const [searchErr, setSearchErr] = useState("");
   const [bc, setBc] = useState(""); const [note, setNote] = useState(""); const [scanning, setScanning] = useState(false);
 
   // The dropdown fills as you type ("egg" -> Eggs ...) and shows common foods before you type anything.
@@ -3455,13 +3475,13 @@ function WeighIt({ meal, setMeal, onAdd, onCancel, hideMeal, focus = false, cta 
 
   // USDA lookup, debounced, only once the query is worth sending
   useEffect(() => {
-    if (pick || q.trim().length < 3) { setRemote([]); return; }
+    if (pick || q.trim().length < 3) { setRemote([]); setBranded([]); return; }
     const t = setTimeout(async () => {
       setSearching(true);
       setSearchErr("");
-      try { const d = await foodApi({ op: "search", query: q.trim() }); setRemote(d.foods || []); }
+      try { const d = await foodApi({ op: "search", query: q.trim() }); setRemote(d.foods || []); setBranded(d.branded || []); }
       catch (e) {
-        setRemote([]);
+        setRemote([]); setBranded([]);
         setSearchErr(/429/.test(String(e.message)) ? "USDA lookups are rate-limited right now — add a USDA_API_KEY or wait an hour."
           : "USDA search isn't responding. The built-in foods above still work.");
       }
@@ -3470,7 +3490,12 @@ function WeighIt({ meal, setMeal, onAdd, onCancel, hideMeal, focus = false, cta 
     return () => clearTimeout(t);
   }, [q, pick]);
 
-  const take = (f, src) => { setPick({ n: f.n || f.name, m: f.m, s: f.s, r: f.r, src }); setQ(f.n || f.name); const u = f.s ? "s" : "g"; setUnit(u); setAmt(UNIT_DEF[u][0]); setRaw(false); setNote(""); };
+  const take = (f, src) => {
+    const nm = f.n || f.name;
+    const sv = f.s || (MEASURE === "serving" ? typicalServing(nm) : null);   // no scale? use a typical serving
+    setPick({ n: f.brand ? `${f.brand} ${nm}` : nm, m: f.m, s: sv, r: f.r, src, general: !!sv?.general });
+    setQ(nm); const u = sv ? "s" : "g"; setUnit(u); setAmt(UNIT_DEF[u][0]); setRaw(false); setNote("");
+  };
 
   const scanCode = async (codeIn) => {
     const codeStr = String(codeIn || bc).trim();
@@ -3490,7 +3515,7 @@ function WeighIt({ meal, setMeal, onAdd, onCancel, hideMeal, focus = false, cta 
 
   return (
     <>
-      <input autoFocus={focus} placeholder="Type an ingredient: egg, rice, chicken…" value={q} aria-label="Ingredient"
+      <input autoFocus={focus} placeholder="Type a food or brand: egg, rice, Little Debbie…" value={q} aria-label="Ingredient"
         onChange={(e) => { setQ(e.target.value); setPick(null); }} />
 
       {!pick && (
@@ -3501,14 +3526,22 @@ function WeighIt({ meal, setMeal, onAdd, onCancel, hideMeal, focus = false, cta 
               <span>{f.n}</span><span className="dim tiny">{perLine(f)}</span>
             </button>
           ))}
-          {searching && <div className="dim tiny dd-note">Searching USDA…</div>}
+          {searching && <div className="dim tiny dd-note">Searching foods and brands…</div>}
+          {branded.length > 0 && <div className="dd-head">Packaged foods and brands</div>}
+          {branded.map((f, i) => (
+            <button key={`b${i}`} className="dd-row" role="option" onClick={() => take(f, "Label")}>
+              <span>{f.brand ? `${f.brand} · ` : ""}{f.name}</span>
+              <span className="dim tiny">{f.s ? `${Math.round((f.m[0] * f.s.g) / 100)} cal per ${f.size || "serving"} (${Math.round(f.s.g)} g)` : `${Math.round(f.m[0])} cal per 100 g`}</span>
+            </button>
+          ))}
+          {remote.length > 0 && <div className="dd-head">Whole foods (USDA)</div>}
           {remote.map((f, i) => (
             <button key={`u${i}`} className="dd-row" role="option" onClick={() => take(f, "USDA")}>
               <span>{f.name}</span><span className="dim tiny">{Math.round(f.m[0])} cal per 100 g · USDA</span>
             </button>
           ))}
           {searchErr && <div className="alert dd-note">{searchErr}</div>}
-          {q.trim().length >= 3 && !searching && !searchErr && !local.length && !remote.length && <div className="dim tiny dd-note">Nothing found. Try a simpler word, or use Scan, Photo or Describe.</div>}
+          {q.trim().length >= 3 && !searching && !searchErr && !local.length && !remote.length && !branded.length && <div className="dim tiny dd-note">Nothing found. Try a simpler word, or use Scan, Photo or Describe.</div>}
         </div>
       )}
 
@@ -3528,6 +3561,7 @@ function WeighIt({ meal, setMeal, onAdd, onCancel, hideMeal, focus = false, cta 
         <>
           <div className="row"><strong>{pick.n}</strong><button className="chip" onClick={() => { setPick(null); setQ(""); }}>Change</button></div>
           <p className="dim tiny">{pick.m[0]} cal per 100 g · {pick.src === "USDA" ? "USDA lab data" : pick.src === "Label" ? "off the package label" : "built-in table"}</p>
+          {pick.general && <p className="dim tiny">A general serving, about {pick.s.g} g. Weighing is more exact if you have a scale.</p>}
           <label style={{ margin: 0 }}>How much?</label>
           <div className="stepper">
             <button className="stepbtn" aria-label="Less" onClick={() => bump(-1)}>−</button>
@@ -3535,7 +3569,7 @@ function WeighIt({ meal, setMeal, onAdd, onCancel, hideMeal, focus = false, cta 
             <button className="stepbtn" aria-label="More" onClick={() => bump(1)}>+</button>
           </div>
           <div className="chips" style={{ marginBottom: 0 }}>
-            {pick.s && <button className={unit === "s" ? "chip on" : "chip"} onClick={() => setU("s")}>{pick.s.label}s</button>}
+            {pick.s && <button className={unit === "s" ? "chip on" : "chip"} onClick={() => setU("s")}>{plural(pick.s.label)}</button>}
             <button className={unit === "g" ? "chip on" : "chip"} onClick={() => setU("g")}>grams</button>
             <button className={unit === "oz" ? "chip on" : "chip"} onClick={() => setU("oz")}>ounces</button>
           </div>
@@ -5845,6 +5879,14 @@ function Settings({ data, setData, onSave, sync, syncNow, startSync, joinSync, l
         </div>
       </div>
       <div className="glass pad stack">
+        <h2>How you measure food</h2>
+        <p className="dim small" style={{ margin: 0 }}>Weighing is the most exact. Servings use typical sizes, like a cup of rice or a palm of chicken.</p>
+        <div className="optlist" style={{ flexDirection: "row" }}>
+          {[["weigh", "I weigh it"], ["serving", "I go by servings"]].map(([v, l]) => (
+            <button key={v} className={measureOf(data.profile) === v ? "bigopt on" : "bigopt"} style={{ flex: 1, textAlign: "center" }} onClick={() => onSave({ ...data.profile, measure: v })}>{l}</button>))}
+        </div>
+      </div>
+      <div className="glass pad stack">
         <h2>Look</h2>
         <div className="chips">
           {[["pro", "Pro"], ["bloom", "Lavender"], ["court", "Hardwood"], ["modern", "Modern"], ["arena", "Scoreboard"], ["glass", "Glass"]].map(([k, l]) => (
@@ -6295,6 +6337,15 @@ function Shell({ children, theme, top }) {
         .acttile b { font-size:18px; font-weight:700; }
         .acttile small { font-size:13px; opacity:.7; }
         .acttile.on { background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.5); }
+        .foldt { display:flex; align-items:center; gap:12px; text-align:left; }
+        .fold { margin:0 0 10px; }
+        .fold .foldhead { width:100%; min-height:64px; border-radius:16px; margin-top:0; }
+        .fold .foldhead .chev { transform:none !important; font-size:18px; }
+        .fold .foldhead { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; flex-wrap:nowrap; }
+        .fold .foldhead .secright { flex:none; }
+        .fold.open > .foldhead { border-color:#4F8BF2; background:rgba(79,139,242,.16); }
+        .fold .foldbody { padding-top:10px; }
+        .fastclock { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; margin:0 0 12px; padding:14px; border-radius:14px; border:1px solid rgba(255,255,255,.14); background:rgba(79,139,242,.14); color:inherit; font-size:17px; font-weight:700; cursor:pointer; }
         .goback { display:flex; align-items:center; justify-content:center; gap:6px; width:100%; margin:10px 0; padding:14px 16px; border-radius:14px; border:2px solid #F5B83D; background:rgba(245,184,61,.16); color:#FFD27A; font-size:16.5px; font-weight:800; cursor:pointer; }
         .goback.small { width:auto; margin:0; padding:10px 14px; font-size:15px; }
         .goback:active { background:rgba(245,184,61,.3); }
