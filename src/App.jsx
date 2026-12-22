@@ -819,13 +819,13 @@ export default function CutLog() {
 
   const everLogged = Object.values(data.days || {}).some((d) => (d.foods || []).length);
   const fresh = !everLogged && !seeAll;
-  const TABS = [["now", H("Court", "Today"), COURT ? Dribbble : Timer], ["plan", H("Plays", "Meals"), ChefHat], ["out", "Restaurants", Utensils], ["coach", "Coach", MessageCircle], ["team", "Team", Users], ["weight", "Stat Book", Scale], ["more", "More", MoreHorizontal], ["log", H("Scores", "History"), CalendarDays], ["setup", H("Locker", "Settings"), Cog]];
+  const TABS = [["now", H("Court", "Today"), COURT ? Dribbble : Timer], ["plan", H("Plays", "Meals"), ChefHat], ["out", "Eat out", Utensils], ["coach", "Coach", MessageCircle], ["team", "Team", Users], ["weight", "Stat Book", Scale], ["more", "More", MoreHorizontal], ["log", H("Scores", "History"), CalendarDays], ["setup", H("Locker", "Settings"), Cog]];
 
   return (
     <Shell theme={THEME} top={PRO ? <ProTop onSettings={() => setTab("setup")} settingsOn={tab === "setup"} /> : null}>
       {saveErr && <div className="glass pad alert">That change didn’t save. Back up from Setup before closing.</div>}
       <TabHeader tab={tab} title={tab === "log" ? "History and friends" : tab === "team" ? "Team progress" : (TABS.find((t) => t[0] === tab) || [])[1]} dayId={viewDay} setDayId={setViewDay} onSettings={() => setTab("setup")}
-        sub={{ team: "See how everyone is doing", now: "Your day at a glance", plan: "Ideas for what to eat", out: "Best picks when you're on the road", coach: "Ask anything about your food", weight: "Your numbers, weight and goal", log: "Your past days, your friends and your group", setup: "Your profile and options" }[tab]} />
+        sub={{ team: "See how everyone is doing", now: "Log food, water and workouts", plan: "Meal ideas, a weekly plan and a shopping list", out: "Best picks at restaurants and drive-thrus", coach: "Ask anything about your food", weight: "Track your weight and see your progress", log: "Your past days, your friends and your group", setup: "Your profile and options" }[tab]} />
       {(tab === "weight" || tab === "log") && <ProgressSwitch tab={tab} setTab={setTab} />}
       <PopHost />
       <div key={tab} className="fadein">
@@ -1410,7 +1410,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
         <WorkoutWizard day={day} dayId={dayId} updateDay={updateDay} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} onDone={() => setPanel(null)} data={data} setData={setData} />
       </div>
       </Fold>
-      {fastTile && <Fold id="fast" title="Fasting" sub={fast && fastOn ? (checkDue ? "Check in" : `${fmtHM(now - fast.start)} · ${st?.name || ""}`) : "Start or end a fast"} icon={Timer} defaultOpen={false}>
+      {fastTile && <Fold id="fast" title="Fasting" sub={fast && fastOn ? (checkDue ? "Check in" : `${fmtHM(now - fast.start)} · ${st?.name || ""}`) : "Go without food for a set time. Optional."} icon={Timer} defaultOpen={false}>
       <div className="fadein">
       {fastOn && fast && (() => {
         const cs = fastConfirmState(fast.start, fast.confirmedAt, now);
@@ -1499,7 +1499,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       <Fold id="prep" title="Meal prep" sub={(data.preps || []).length ? `${(data.preps || []).reduce((a, p) => a + servingsLeft(p), 0)} servings ready` : "Plan a batch and split it into servings"} icon={ChefHat} defaultOpen={false}>
       <PrepPanel data={data} setData={setData} dayId={dayId} updateDay={updateDay} onDone={() => setPanel(null)} />
       </Fold>
-      <Fold id="agent" title="Check my day" sub="Macros, a check on the numbers, what to eat next" icon={Bot} defaultOpen={false}>
+      <Fold id="agent" title="Check my day" sub="Checks your protein, carbs and fat and suggests what to eat next" icon={Bot} defaultOpen={false}>
       <AgentPanel data={data} setData={setData} day={day} dayId={dayId} targets={targets} left={left} removeFood={removeFood} updateDay={updateDay} onDone={() => setPanel(null)} />
       </Fold>
       </>}
@@ -2007,7 +2007,7 @@ function CrewCard({ data, onOpen }) {
           </div>
         );
       })}
-      {board && members.length < 2 && <p className="dim tiny">Just you so far. Send your invite code to a friend.</p>}
+      {board && members.length < 2 && <p className="dim tiny">{g?.open ? "Just you so far. Tell your friends to open the Team tab and they will show up here." : "Just you so far. Send your invite code to a friend."}</p>}
       <div className="rowbtns"><button className="chip" onClick={onOpen}>Invite friends</button><button className="chip" onClick={onOpen}>Cheer someone on</button></div>
     </div>
   );
@@ -5121,7 +5121,7 @@ function StatBook({ data }) {
         {RANGES.map((x) => <button key={x.id} role="tab" aria-selected={range === x.id} className={range === x.id ? "chip on" : "chip"} onClick={() => pick(x.id)}>{x.label}</button>)}
       </div>
       <div className="glass pad">
-        {sb.active === 0 ? <p className="dim center">Nothing logged in this range yet. Log a meal on Today and it shows up here.</p> : (
+        {sb.active === 0 ? <p className="dim center pad">Nothing here yet. Log a meal on Today and your numbers show up here.</p> : (
           <table className="boxscore">
             <thead><tr><th>STAT</th><th>AVG / TOTAL</th><th>BEST</th></tr></thead>
             <tbody>
@@ -5371,7 +5371,7 @@ function History({ data, onPick }) {
     weight: d.weight, tags: d.tags, sleep: d.sleep, steps: d.steps }; })() }))
     .filter((r) => r.cal > 0 || r.weight || r.sleep || r.steps).sort((a, b) => b.k.localeCompare(a.k));
   const fasts = (data.fasts || []).slice(0, 7);
-  if (!rows.length && !fasts.length) return <div className="glass pad center"><p className="dim">Nothing logged yet.</p></div>;
+  if (!rows.length && !fasts.length) return <div className="glass pad center"><p className="dim">No days yet. Log your first meal on Today and it shows up here.</p></div>;
   const logged = rows.filter((r) => r.cal > 0);
   const avgCal = logged.length ? Math.round(logged.reduce((a, r) => a + r.cal, 0) / logged.length) : 0;
   const avgP = logged.length ? Math.round(logged.reduce((a, r) => a + r.p, 0) / logged.length) : 0;
@@ -6339,6 +6339,7 @@ function Shell({ children, theme, top }) {
         .fold:first-child .foldhead { margin-top:8px; }
         .foldhead .chev { display:inline-block; transition:transform .15s; }
         .foldhead[aria-expanded="false"] .chev { transform:rotate(-90deg); }
+        .tabblurb { font-size:14px; opacity:.8; margin-top:3px; }
         .foldhint { font-size:11px; font-weight:500; opacity:.65; }
         .nextstep { border:1px solid rgba(255,255,255,.18); }
         .mealsheet-wrap { position:fixed; inset:0; z-index:130; background:rgba(0,0,0,.55); display:flex; align-items:flex-end; justify-content:center; }
@@ -6373,6 +6374,12 @@ function Shell({ children, theme, top }) {
         .app .fold .foldhead .secright { flex:none; display:flex; align-items:center; gap:8px; font-size:15px; width:max-content; min-width:0; }
         .app .fold .foldhead .chev { font-size:20px; }
         .app .fold .foldhint { display:none; }
+        .app .chip { min-height:44px; padding-top:9px; padding-bottom:9px; }
+        .app .btn { min-height:48px; }
+        .app .btn.ghost { min-width:48px; }
+        .app .timeinput { min-height:40px; font-size:14px; }
+        .app .dockbtn { min-height:56px; }
+        .app .gearfloat { min-width:44px; min-height:44px; }
         .app .fold .foldt { flex:1; min-width:0; }
         .app .fold .foldt > div { flex:1; min-width:0; }
         .fold.open > .foldhead { border-color:#4F8BF2; background:rgba(79,139,242,.16); }
@@ -6784,6 +6791,7 @@ function TabHeader({ tab, title, sub, dayId, setDayId, onSettings }) {
             <div className="daycenter">
               <div className="tabtitle2" role="heading" aria-level="1"><span>{tab === "now" && !isToday ? prettyDay(dayId) : title}</span></div>
               <div className="dim tiny">{tab === "now" ? (isToday ? `${prettyDay(dayId)} · ` : "Past day · ") : (isToday ? "Today · " : `${prettyDay(dayId)} · `)}tap to pick a date</div>
+              {tab !== "now" && sub && <div className="tabblurb">{sub}</div>}
               <input className="datehit" type="date" aria-label="Jump to a date" max={dayKey()} value={dayId}
                 onChange={(e) => { const v = e.target.value; if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v <= dayKey()) setDayId(v); }} />
             </div>
