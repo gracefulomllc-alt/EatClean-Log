@@ -2067,7 +2067,7 @@ function GroupBoard({ g, data, setData }) {
   };
 
   return (
-    <>
+    <Accordion>
       <div className="glass pad stack">
         <div className="row"><h2>{g.name}</h2><button className="chip" onClick={load}>Refresh</button></div>
         {grp && <p className="dim tiny">{grp.count} {grp.count === 1 ? "person" : "people"}{grp.ready || g.open ? "" : ` · works best with 3 or more, send them the invite code`}{grp.locked ? " · closed to new members" : ""}</p>}
@@ -2088,9 +2088,12 @@ function GroupBoard({ g, data, setData }) {
         const s = m.status, f = s?.fast, cs = f ? fastConfirmState(f.start, f.confirmedAt, now) : null;
         const hrs = f ? (now - f.start) / 36e5 : 0;
         const stale = s && now - s.at > 3 * 36e5;
+        const sum = [s?.cal?.target > 0 ? `${s.cal.eaten.toLocaleString()} cal` : null, s?.cal?.proteinTarget > 0 ? `${Math.round((100 * s.cal.protein) / s.cal.proteinTarget)}% protein` : null,
+          f ? `fasting ${fmtHM(now - f.start)}` : null].filter(Boolean).join(" · ") || (s ? "Nothing shared yet" : "Hasn't opened the app yet");
         return (
-          <div key={m.id} className="glass pad stack">
-            <div className="row"><strong>{m.name}{m.isMe ? " (you)" : ""}{m.creator ? " · host" : ""}</strong>
+          <Fold key={m.id} id={"m" + m.id} title={`${m.name}${m.isMe ? " (you)" : ""}`} sub={sum} defaultOpen={false}>
+          <div className="glass pad stack">
+            <div className="row"><strong>{m.creator && !g.open ? "Host" : "Today"}</strong>
               {s && <span className="dim tiny">{stale ? `last seen ${fmtHM(now - s.at)} ago` : "up to date"}</span>}</div>
             {!s && <p className="dim tiny">Hasn't opened the app since joining.</p>}
             {s && s.scopes?.fast === false && <p className="dim tiny">Keeping fasting private.</p>}
@@ -2143,15 +2146,18 @@ function GroupBoard({ g, data, setData }) {
               </div>
             )}
           </div>
+          </Fold>
         );
       })}
 
+      <Fold id="share" title="What I share" sub="Turn things on or off for the team" defaultOpen={false}>
       <div className="glass pad stack">
         <SharingToggles who={g.open ? "the team" : "friends"} scopes={{ ...DEFAULT_SCOPES, ...(g.scopes || {}) }} onChange={(sc) => patchGroup((x) => ({ ...x, scopes: sc }))} />
       </div>
+      </Fold>
 
+      <Fold id="leave" title={g.open ? "Leave the team" : "Group settings"} sub={g.open ? "You can join again any time" : "Invite code, close, leave"} defaultOpen={false}>
       <div className="glass pad stack">
-        <h2>Group</h2>
         {grp?.isCreator && !g.open && (
           <>
             {g.code ? (
@@ -2168,7 +2174,8 @@ function GroupBoard({ g, data, setData }) {
         )}
         <button className="btn ghost wide" onClick={() => { if (window.confirm(g.open ? "Leave the team? You can join again any time." : "Leave this group?")) call({ op: "leave" }).catch(() => {}).finally(dropLocal); }}>{g.open ? "Leave the team" : "Leave group"}</button>
       </div>
-    </>
+      </Fold>
+    </Accordion>
   );
 }
 
@@ -2201,7 +2208,7 @@ function TeamTab({ data, setData }) {
   return (
     <>
       <div className="glass pad stack">
-        <p className="small" style={{ margin: 0 }}>Everyone on the app is here. You choose what you share, at the bottom of this page. Weight is off until you switch it on.</p>
+        <p className="small" style={{ margin: 0 }}>Everyone on the app is here. You choose what you share, under "What I share". Weight is off until you switch it on.</p>
       </div>
       <GroupBoard g={g} data={data} setData={setData} />
     </>
@@ -5163,9 +5170,11 @@ function Weight({ data, setData, targets, updateDay }) {
   const eta = wks ? new Date(Date.now() + wks * 7 * 864e5).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : null;
 
   return (
-    <>
-      <StatBook data={data} />
-      <Fold id="wt-body" title="Weight and body" sub="Weigh-ins, waist and progress photos">
+    <Accordion>
+      {eta && <div className="glass pad"><p className="small">At {Math.abs(targets.actualPace).toFixed(1)} lb a week you reach {goal} around <strong>{eta}</strong>. After three weeks of real data, check that against what the scale actually did. The formula runs about 10% off either way.</p></div>}
+      <div className="actq">What do you want to look at?</div>
+      <Fold id="wt-stats" title="My stats" sub="Your season so far, by date range" defaultOpen={false}><StatBook data={data} /></Fold>
+      <Fold id="wt-body" title="Weigh in" sub="Weight and waist" defaultOpen={false}>
       <div className="glass hero">
         <Ring pct={start !== goal ? Math.max(0, lost) / Math.abs(start - goal) : 0} color={C.protein} size={220}>
           <div className="huge">{shown.toFixed(1)}<span className="unit">lb</span></div>
@@ -5185,8 +5194,11 @@ function Weight({ data, setData, targets, updateDay }) {
         <p className="dim tiny">Weigh the same time each morning, before you eat. Measure your waist at the navel, relaxed, once a week — it keeps dropping on weeks the scale stalls.</p>
       </div>
       <WaistCard days={data.days} />
+      </Fold>
+      <Fold id="wt-photos" title="Progress photos" sub="Private. They stay on your phone" defaultOpen={false}>
       <Progress data={data} setData={setData} />
-
+      </Fold>
+      <Fold id="wt-trend" title="Weight trend" sub="Your 7-day average" defaultOpen={false}>
       {series.length > 1 ? (
         <div className="glass pad">
           <ResponsiveContainer width="100%" height={210}>
@@ -5210,8 +5222,8 @@ function Weight({ data, setData, targets, updateDay }) {
       <StrengthPanel data={data} />
       </Fold>
 
-      {eta && <div className="glass pad"><p className="small">At {Math.abs(targets.actualPace).toFixed(1)} lb a week you reach {goal} around <strong>{eta}</strong>. After three weeks of real data, check that against what the scale actually did — the formula runs about 10% off either way.</p></div>}
-    </>
+
+    </Accordion>
   );
 }
 
@@ -5314,28 +5326,40 @@ function Coach({ data, setData, targets, adaptive }) {
 
   const quick = ["How's my day going?", "What should I eat tonight?", "How do I make this Tier 1?", "What should I eat next?", "I'm at a gas station — what do I grab?", "How's my week going?", "I'm starving and have 400 cal left", "I blew my budget today. Now what?"];
 
+  const composer = (
+    <div className="glass pad row gap composer">
+      <textarea rows={2} placeholder="Ask anything about your food today…" value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+      <button className="btn accent" onClick={() => send()} disabled={busy || !text.trim()}>Send</button>
+    </div>
+  );
   return (
     <>
-      <div className="glass pad stack">
-        <div className="row"><h2>Coach</h2>{msgs.length > 0 && <button className="btn ghost" onClick={newChat}>{sure ? "Tap again to clear" : "Clear chat"}</button>}</div>
-        <p className="dim tiny">Sees today's log, your fast, water, the last 7 days and your recipes — not your lab values.</p>
-      </div>
-      {msgs.length === 0 && (
-        <div className="chips">{quick.map((q) => <button key={q} className="chip" onClick={() => send(q)}>{q}</button>)}</div>
+      {msgs.length === 0 ? (
+        <Accordion>
+          <div className="actq">What do you want to do?</div>
+          <Fold id="ask" title="Ask the coach anything" sub="Type your own question" icon={MessageCircle} defaultOpen={false}>{composer}</Fold>
+          <Fold id="quick" title="Quick questions" sub="Tap one and the coach answers" defaultOpen={false}>
+            <div className="chips">{quick.map((q) => <button key={q} className="chip" onClick={() => send(q)}>{q}</button>)}</div>
+          </Fold>
+          <Fold id="about" title="What the coach can see" sub="Your log, fast, water and recipes" defaultOpen={false}>
+            <p className="dim small">Sees today's log, your fast, water, the last 7 days and your recipes. It never sees your lab values.</p>
+          </Fold>
+          {err && <p className="alert">{err}</p>}
+        </Accordion>
+      ) : (
+        <>
+          <div className="chat">
+            {msgs.map((m, i) => <div key={i} className={m.role === "user" ? "bubble me" : "bubble"}>{m.text}</div>)}
+            {busy && <div className="bubble dim">Thinking…</div>}
+            <div ref={endRef} />
+          </div>
+          {err && <p className="alert">{err}</p>}
+          <button className="btn ghost wide" onClick={newChat}>{sure ? "Tap again to clear the whole chat" : "Clear chat and start over"}</button>
+          {composer}
+        </>
       )}
-      <div className="chat">
-        {msgs.map((m, i) => <div key={i} className={m.role === "user" ? "bubble me" : "bubble"}>{m.text}</div>)}
-        {busy && <div className="bubble dim">Thinking…</div>}
-        <div ref={endRef} />
-      </div>
-      {err && <p className="alert">{err}</p>}
-      {msgs.length > 0 && <button className="btn ghost wide" onClick={newChat}>{sure ? "Tap again to clear the whole chat" : "Clear chat and start over"}</button>}
-      <div className="glass pad row gap composer">
-        <textarea rows={2} placeholder="Ask anything about your food today…" value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
-        <button className="btn accent" onClick={() => send()} disabled={busy || !text.trim()}>Send</button>
-      </div>
     </>
   );
 }
@@ -6341,8 +6365,16 @@ function Shell({ children, theme, top }) {
         .fold { margin:0 0 10px; }
         .fold .foldhead { width:100%; min-height:64px; border-radius:16px; margin-top:0; }
         .fold .foldhead .chev { transform:none !important; font-size:18px; }
-        .fold .foldhead { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; flex-wrap:nowrap; }
-        .fold .foldhead .secright { flex:none; }
+        .app .fold > .foldhead.secbar { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:10px; text-align:left; flex-wrap:nowrap; padding:16px 16px;
+          background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.11); border-top:1px solid rgba(255,255,255,.11); border-radius:16px; box-shadow:none; color:inherit; }
+        .app .fold.open > .foldhead.secbar { background:rgba(79,139,242,.16); border-color:#4F8BF2; }
+        .app .fold .foldhead .sectitle { text-transform:none; letter-spacing:0; font-size:18px; font-weight:800; }
+        .app .fold .foldhead .secsub { font-size:14.5px; opacity:.75; margin-top:2px; }
+        .app .fold .foldhead .secright { flex:none; display:flex; align-items:center; gap:8px; font-size:15px; width:max-content; min-width:0; }
+        .app .fold .foldhead .chev { font-size:20px; }
+        .app .fold .foldhint { display:none; }
+        .app .fold .foldt { flex:1; min-width:0; }
+        .app .fold .foldt > div { flex:1; min-width:0; }
         .fold.open > .foldhead { border-color:#4F8BF2; background:rgba(79,139,242,.16); }
         .fold .foldbody { padding-top:10px; }
         .fastclock { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; margin:0 0 12px; padding:14px; border-radius:14px; border:1px solid rgba(255,255,255,.14); background:rgba(79,139,242,.14); color:inherit; font-size:17px; font-weight:700; cursor:pointer; }
