@@ -1407,7 +1407,8 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       </Fold>
       <Fold id="workout" title="Log a workout" sub={(day.sessions || []).length || (day.lifts || []).length ? "Logged today" : "Lifting, cardio, sports"} icon={Dumbbell} defaultOpen={false}>
       <div className="stack fadein">
-        <WorkoutWizard day={day} dayId={dayId} updateDay={updateDay} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} onDone={() => setPanel(null)} data={data} setData={setData} />
+        <QuickWorkout day={day} dayId={dayId} updateDay={updateDay} setData={setData} onDone={() => setPanel(null)}
+          detail={<WorkoutWizard day={day} dayId={dayId} updateDay={updateDay} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} onDone={() => setPanel(null)} data={data} setData={setData} />} />
       </div>
       </Fold>
       {fastTile && <Fold id="fast" title="Fasting" sub={fast && fastOn ? (checkDue ? "Check in" : `${fmtHM(now - fast.start)} · ${st?.name || ""}`) : "Go without food for a set time. Optional."} icon={Timer} defaultOpen={false}>
@@ -4999,6 +5000,73 @@ function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFo
           <button className="btn solid wide" onClick={onDone}>Done</button>
         </div>
       </div>}
+    </div>
+  );
+}
+
+/* ---------- quick workout: tap what you trained, sets / reps / weight are all optional ---------- */
+const QUICK_PARTS = ["Upper body", "Lower body", "Arms", "Legs", "Core", "Cardio", "Other"];
+const quickSummary = (l) => {
+  const sets = l.setCount || (l.sets || []).length;
+  const r = (l.sets || [])[0]?.reps;
+  const bits = [];
+  if (sets) bits.push(`${sets} set${sets === 1 ? "" : "s"}`);
+  if (r) bits.push(`${r} reps`);
+  if (l.wtQuick) bits.push(`${l.wtQuick} lb`);
+  return bits.join(" · ");
+};
+function QuickWorkout({ day, dayId, updateDay, setData, onDone, detail }) {
+  const [kind, setKind] = useState(null);
+  const [sets, setSets] = useState("");
+  const [reps, setReps] = useState("");
+  const [wt, setWt] = useState("");
+  const [more, setMore] = useState(false);
+  const [done, setDone] = useState(false);
+  const lifts = day.lifts || [];
+  const num = (v, max) => { const n = Math.round(+v); return v !== "" && n > 0 ? Math.min(max, n) : 0; };
+  const save = () => {
+    const n = num(sets, 50), r = num(reps, 200), w = wt !== "" && +wt >= 0 ? Math.min(2000, +wt) : 0;
+    const lift = { id: crypto.randomUUID(), name: kind, setCount: n || undefined, wtQuick: w || undefined, sets: r ? Array.from({ length: n || 1 }, () => ({ reps: r, wt: w })) : [], u: Date.now() };
+    updateDay(dayId, (d) => ({ ...d, lifts: [...(d.lifts || []), lift] }));
+    setDone(true);
+  };
+  const remove = (l) => { setData((d) => ({ ...d, deleted: tombstone(d, "lift:" + l.id) })); updateDay(dayId, (d) => ({ ...d, lifts: (d.lifts || []).filter((x) => x.id !== l.id) })); };
+  const again = () => { setKind(null); setSets(""); setReps(""); setWt(""); setDone(false); };
+  if (more) return <div className="stack fadein"><GoBack onClick={() => setMore(false)} to="the quick workout choices" />{detail}</div>;
+  if (done) return (
+    <div className="stepbox fadein">
+      <div className="steptitle"><span className="stepnum">✓</span>{kind} logged</div>
+      <button className="btn ghost wide" onClick={again}>Log another workout</button>
+      <button className="btn solid wide" onClick={onDone}>Done</button>
+    </div>);
+  return (
+    <div className="stepbox fadein">
+      {!kind ? (
+        <>
+          <div className="steptitle">What workout did you do?</div>
+          <div className="optlist">{QUICK_PARTS.map((p) => <button key={p} className="bigopt" onClick={() => setKind(p)}>{p}</button>)}</div>
+          {lifts.length > 0 && (
+            <div className="stack">
+              <p className="dim small">Logged today</p>
+              {lifts.map((l) => (
+                <div key={l.id} className="row"><span><b>{l.name}</b>{quickSummary(l) ? <span className="dim"> · {quickSummary(l)}</span> : null}</span>
+                  <button className="icon" aria-label={`Remove ${l.name}`} onClick={() => remove(l)}><X size={18} /></button></div>))}
+            </div>)}
+          <button className="btn ghost wide" onClick={() => setMore(true)}>Need time and how hard it was? (more detail)</button>
+        </>
+      ) : (
+        <>
+          <GoBack onClick={() => setKind(null)} to="the workout choices" />
+          <div className="steptitle">{kind}</div>
+          <p className="dim small">All of these are optional. Leave them blank if you just want to log it.</p>
+          <div className="row gap">
+            <div style={{ flex: 1 }}><label>Sets</label><input type="number" inputMode="numeric" min="0" placeholder="Sets" aria-label="Sets" value={sets} onChange={(e) => setSets(e.target.value)} /></div>
+            <div style={{ flex: 1 }}><label>Reps</label><input type="number" inputMode="numeric" min="0" placeholder="Reps" aria-label="Reps" value={reps} onChange={(e) => setReps(e.target.value)} /></div>
+            <div style={{ flex: 1 }}><label>Weight (lb)</label><input type="number" inputMode="decimal" min="0" placeholder="Weight" aria-label="Weight" value={wt} onChange={(e) => setWt(e.target.value)} /></div>
+          </div>
+          <button className="btn solid big wide" onClick={save}>Save workout</button>
+        </>
+      )}
     </div>
   );
 }
