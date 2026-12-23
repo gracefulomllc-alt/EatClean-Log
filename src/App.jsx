@@ -1407,8 +1407,7 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       </Fold>
       <Fold id="workout" title="Log a workout" sub={(day.sessions || []).length || (day.lifts || []).length ? "Logged today" : "Lifting, cardio, sports"} icon={Dumbbell} defaultOpen={false}>
       <div className="stack fadein">
-        <QuickWorkout day={day} dayId={dayId} updateDay={updateDay} setData={setData} onDone={() => setPanel(null)}
-          detail={<WorkoutWizard day={day} dayId={dayId} updateDay={updateDay} weight={data.profile.weight} recovering={!!data.recovery?.on} proteinBonus={proteinBonus} onDone={() => setPanel(null)} data={data} setData={setData} />} />
+        <QuickWorkout day={day} dayId={dayId} updateDay={updateDay} setData={setData} days={data.days} onDone={() => setPanel(null)} />
       </div>
       </Fold>
       {fastTile && <Fold id="fast" title="Fasting" sub={fast && fastOn ? (checkDue ? "Check in" : `${fmtHM(now - fast.start)} · ${st?.name || ""}`) : "Go without food for a set time. Optional."} icon={Timer} defaultOpen={false}>
@@ -5006,39 +5005,82 @@ function AgentPanel({ data, setData, day, dayId, targets, left, onDone, removeFo
 
 /* ---------- quick workout: tap what you trained, sets / reps / weight are all optional ---------- */
 const QUICK_PARTS = ["Upper body", "Lower body", "Arms", "Legs", "Core", "Cardio", "Other"];
+const quickStats = (l) => {
+  const ss = (l.sets || []).filter((x) => +x.reps > 0);
+  const wt = Math.max(+l.wtQuick || 0, ...ss.map((x) => +x.wt || 0));
+  const reps = Math.max(0, ...ss.map((x) => +x.reps || 0));
+  return { sets: l.setCount || (l.sets || []).length || 0, reps, wt };
+};
 const quickSummary = (l) => {
-  const sets = l.setCount || (l.sets || []).length;
-  const r = (l.sets || [])[0]?.reps;
-  const bits = [];
-  if (sets) bits.push(`${sets} set${sets === 1 ? "" : "s"}`);
-  if (r) bits.push(`${r} reps`);
-  if (l.wtQuick) bits.push(`${l.wtQuick} lb`);
+  const q = quickStats(l), bits = [];
+  if (q.sets) bits.push(`${q.sets} set${q.sets === 1 ? "" : "s"}`);
+  if (q.reps) bits.push(`${q.reps} reps`);
+  if (q.wt) bits.push(`${q.wt} lb`);
   return bits.join(" · ");
 };
-function QuickWorkout({ day, dayId, updateDay, setData, onDone, detail }) {
+// Most recent earlier entry with the same name that has any numbers on it.
+function lastQuick(days, name, dayId, skipId) {
+  const keys = Object.keys(days || {}).filter((k) => k <= dayId).sort().reverse();
+  for (const k of keys) {
+    const hit = [...(days[k]?.lifts || [])].reverse().find((l) => l.name === name && l.id !== skipId && (quickStats(l).reps || quickStats(l).wt));
+    if (hit) return hit;
+  }
+  return null;
+}
+function QuickWorkout({ day, dayId, updateDay, setData, onDone, days }) {
   const [kind, setKind] = useState(null);
   const [sets, setSets] = useState("");
   const [reps, setReps] = useState("");
   const [wt, setWt] = useState("");
-  const [more, setMore] = useState(false);
-  const [done, setDone] = useState(false);
+  const [saved, setSaved] = useState(null);   // { id, prev, now }
+  const [ans, setAns] = useState(null);       // answer to "did you add weight?"
   const lifts = day.lifts || [];
   const num = (v, max) => { const n = Math.round(+v); return v !== "" && n > 0 ? Math.min(max, n) : 0; };
+  const prev = kind ? lastQuick(days, kind, dayId, null) : null;
+  const pq = prev ? quickStats(prev) : null;
   const save = () => {
     const n = num(sets, 50), r = num(reps, 200), w = wt !== "" && +wt >= 0 ? Math.min(2000, +wt) : 0;
     const lift = { id: crypto.randomUUID(), name: kind, setCount: n || undefined, wtQuick: w || undefined, sets: r ? Array.from({ length: n || 1 }, () => ({ reps: r, wt: w })) : [], u: Date.now() };
     updateDay(dayId, (d) => ({ ...d, lifts: [...(d.lifts || []), lift] }));
-    setDone(true);
+    setSaved({ id: lift.id, prev: pq, now: quickStats(lift) }); setAns(null);
+  };
+  const fixWeight = (v) => {
+    const w = Math.min(2000, Math.max(0, +v || 0));
+    updateDay(dayId, (d) => ({ ...d, lifts: (d.lifts || []).map((l) => (l.id === saved.id ? { ...l, wtQuick: w || undefined, sets: (l.sets || []).map((x) => ({ ...x, wt: w })), u: Date.now() } : l)) }));
+    setSaved((x) => ({ ...x, now: { ...x.now, wt: w } }));
   };
   const remove = (l) => { setData((d) => ({ ...d, deleted: tombstone(d, "lift:" + l.id) })); updateDay(dayId, (d) => ({ ...d, lifts: (d.lifts || []).filter((x) => x.id !== l.id) })); };
-  const again = () => { setKind(null); setSets(""); setReps(""); setWt(""); setDone(false); };
-  if (more) return <div className="stack fadein"><GoBack onClick={() => setMore(false)} to="the quick workout choices" />{detail}</div>;
-  if (done) return (
-    <div className="stepbox fadein">
-      <div className="steptitle"><span className="stepnum">✓</span>{kind} logged</div>
-      <button className="btn ghost wide" onClick={again}>Log another workout</button>
-      <button className="btn solid wide" onClick={onDone}>Done</button>
-    </div>);
+  const again = () => { setKind(null); setSets(""); setReps(""); setWt(""); setSaved(null); setAns(null); };
+  const useLast = () => { setSets(pq.sets ? String(pq.sets) : ""); setReps(pq.reps ? String(pq.reps) : ""); setWt(pq.wt ? String(pq.wt) : ""); };
+  if (saved) {
+    const { prev: p, now: n } = saved;
+    let note = null, ask = false;
+    if (!p) note = n.reps || n.wt ? "First one logged. Next time I'll compare it to this." : "Logged.";
+    else if (n.wt > p.wt) note = `Weight is up ${Math.round((n.wt - p.wt) * 10) / 10} lb from last time (${p.wt} to ${n.wt}). That's progress.`;
+    else if (n.wt && n.wt === p.wt && n.reps > p.reps) ask = true;
+    else if (n.wt && n.wt === p.wt && n.reps === p.reps) note = "Same as last time. Next time, try one more rep or a little more weight.";
+    else if (n.wt && n.wt < p.wt) note = `Lighter than last time (${p.wt} lb). That's fine for an easier day.`;
+    else if (!n.wt && n.reps > p.reps) note = `More reps than last time (${p.reps} to ${n.reps}).`;
+    else note = "Logged.";
+    return (
+      <div className="stepbox fadein">
+        <div className="steptitle"><span className="stepnum">✓</span>{kind} logged</div>
+        {ask && ans == null && (<>
+          <p className="small">You did more reps than last time ({p.reps} to {n.reps}) at the same weight. <strong>Did you increase the weight too?</strong></p>
+          <div className="rowbtns"><button className="btn solid" onClick={() => setAns("yes")}>Yes</button><button className="btn ghost" onClick={() => setAns("no")}>No, same weight</button></div>
+        </>)}
+        {ask && ans === "yes" && (<>
+          <label>What weight did you use now? (lb)</label>
+          <input type="number" inputMode="decimal" min="0" aria-label="New weight" defaultValue={n.wt} onBlur={(e) => { if (e.target.value !== "") { fixWeight(e.target.value); setAns("done"); } }} />
+          <button className="btn solid wide" onClick={(e) => { const v = e.currentTarget.parentElement.querySelector("input").value; if (v !== "") { fixWeight(v); setAns("done"); } }}>Save new weight</button>
+        </>)}
+        {ask && ans === "no" && <p className="small">More reps at the same weight is good. When you can do that comfortably, add a little weight.</p>}
+        {ask && ans === "done" && <p className="small">Weight is now {saved.now.wt} lb{saved.now.wt > p.wt ? `, up ${Math.round((saved.now.wt - p.wt) * 10) / 10} lb from last time. That's progress.` : "."}</p>}
+        {note && <p className="small">{note}</p>}
+        <button className="btn ghost wide" onClick={again}>Log another workout</button>
+        <button className="btn solid wide" onClick={onDone}>Done</button>
+      </div>);
+  }
   return (
     <div className="stepbox fadein">
       {!kind ? (
@@ -5052,12 +5094,12 @@ function QuickWorkout({ day, dayId, updateDay, setData, onDone, detail }) {
                 <div key={l.id} className="row"><span><b>{l.name}</b>{quickSummary(l) ? <span className="dim"> · {quickSummary(l)}</span> : null}</span>
                   <button className="icon" aria-label={`Remove ${l.name}`} onClick={() => remove(l)}><X size={18} /></button></div>))}
             </div>)}
-          <button className="btn ghost wide" onClick={() => setMore(true)}>Need time and how hard it was? (more detail)</button>
         </>
       ) : (
         <>
           <GoBack onClick={() => setKind(null)} to="the workout choices" />
           <div className="steptitle">{kind}</div>
+          {prev && <div className="row"><span className="small">Last time: <b>{quickSummary(prev)}</b></span><button className="chip" onClick={useLast}>Use these</button></div>}
           <p className="dim small">All of these are optional. Leave them blank if you just want to log it.</p>
           <div className="row gap">
             <div style={{ flex: 1 }}><label>Sets</label><input type="number" inputMode="numeric" min="0" placeholder="Sets" aria-label="Sets" value={sets} onChange={(e) => setSets(e.target.value)} /></div>
