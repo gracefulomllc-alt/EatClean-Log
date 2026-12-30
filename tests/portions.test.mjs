@@ -23,3 +23,10 @@ console.log(`${ok} ok ${bad} bad`); process.exit(bad ? 1 : 0);
   if (!bowl || !cup || cal(bowl) !== 152 || pro(bowl) !== 15 || cal(cup) !== 91) throw new Error("miso soup entries wrong");
   console.log("ok miso soup");
 }
+
+{
+  const { SNACKS } = await import("../src/snacks.js");
+  const c = SNACKS.find((f) => f.n.startsWith("Just Bare chicken"));
+  if (!c || Math.round((c.m[0] * c.s.g) / 100) !== 150 || Math.round((c.m[1] * c.s.g) / 100) !== 15) throw new Error("Just Bare entry wrong");
+  console.log("ok just bare");
+}
