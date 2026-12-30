@@ -806,6 +806,20 @@ export default function CutLog() {
     return () => { clearTimeout(t); clearInterval(hb); };
   }, [data?.groups, data?.fast, data?.fastingOn, data?.days?.[todayKey], data?.profile, data?.recovery, todayTargets]);
 
+  // Everyone is on the one open team. Join it in the background as soon as there is a name, so people show up
+  // for each other without anyone having to open the Team tab first. Leaving (or being removed) is respected.
+  const joinedOpen = useRef(false);
+  useEffect(() => {
+    if (!data?.profile?.name || joinedOpen.current) return;
+    if ((data.groups || []).some((g) => g.open)) return;
+    try { if (localStorage.getItem("cutlog:teamleft") === "1") return; } catch { /* fine */ }
+    joinedOpen.current = true;
+    groupsApi({ op: "joinopen", member: data.profile.name }).then((r) => {
+      setData((d) => ((d.groups || []).some((x) => x.open) ? d : { ...d, groups: [...(d.groups || []), { id: r.groupId, name: "Team", memberId: r.memberId, token: r.token, open: true,
+        scopes: { fast: true, weight: false, cal: true, habits: true }, u: Date.now() }] }));
+    }).catch(() => { joinedOpen.current = false; });
+  }, [data?.profile?.name, data?.groups]);   // eslint-disable-line
+
   const updateDay = useCallback((k, fn) => setData((d) => ({ ...d, days: { ...d.days, [k]: { ...fn(d.days[k] || blankDay()), u: Date.now() } } })), [setData]);
 
   if (locked) return <Shell theme={THEME}><Gate onOk={() => setLocked(false)} /></Shell>;
