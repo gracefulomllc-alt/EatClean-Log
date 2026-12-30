@@ -13,4 +13,6 @@ export const SNACKS = [
   F("Homemade miso soup, 1 cup (240 g)", fromServing(400, 152, 15, 4.5, 7.5), ["cup (240 g)", 240]),
   // Just Bare chicken from the user's bag (King Soopers listing): per 3 oz (84 g) serving, about 12 servings per bag.
   F("Just Bare chicken (3 oz serving)", fromServing(84, 150, 15, 9, 5), ["serving (3 oz, 84 g)", 84]),
+  // Big Mozz Super Ranch giant mozzarella sticks, per stick (48 g), about 7 sticks per 13.44 oz box (retailer listings of the label).
+  F("Big Mozz Ranch Mozzarella Sticks (1 stick)", fromServing(48, 150, 7, 7, 11), ["stick (48 g)", 48]),
 ];
