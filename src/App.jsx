@@ -528,17 +528,18 @@ function Ring({ pct, color, size = 240, stroke = 16, ticks = [], children, glow 
   const r = (size - stroke) / 2 - 8;
   const circ = 2 * Math.PI * r;
   const p = Number.isFinite(pct) ? Math.max(0, Math.min(1, pct)) : 0;
+  const gid = "rg" + String(color).replace(/[^a-zA-Z0-9]/g, "");
   return (
     <div className="ringwrap" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="ring">
         <defs>
-          <linearGradient id="rg" x1="0" y1="0" x2="1" y2="1">
+          <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor={color} stopOpacity={C.ringFade} />
             <stop offset="100%" stopColor={color} />
           </linearGradient>
         </defs>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.track} strokeWidth={stroke} />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="url(#rg)" strokeWidth={stroke}
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#${gid})`} strokeWidth={stroke}
           strokeLinecap={C.cap} strokeDasharray={circ} strokeDashoffset={circ * (1 - p)}
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
           style={{ transition: reduced() ? "none" : "stroke-dashoffset 900ms cubic-bezier(.22,1,.36,1)", filter: glow && C.glow ? `drop-shadow(0 0 10px ${color}88)` : "none" }} />
@@ -1384,22 +1385,30 @@ function Now({ data, setData, dayId, setDayId, day, targets, updateDay, openCrew
       {!home && isToday && !PRO && <Fold id="games" title="Games" sub="Today's games" defaultOpen={false}><GamesPanel /></Fold>}
       {!home && data.cycle?.on && data.cycle.start && data.profile?.sex === "female" && <Fold id="cycle" title="Cycle" sub="Where you are in your cycle" defaultOpen={false}><CycleCard cycle={data.cycle} dayId={dayId} /></Fold>}
       {home && <div className="glass pad">
-        <div className="fuelhead">
-          <div>
-            <div className="bignum" style={{ color: left < 0 ? C.bad : "#fff" }}>{Math.round(shownLeft).toLocaleString()}</div>
-            <div className="dim tiny">{left < 0 ? H("over the limit, foul trouble", "calories over budget") : H("calories left in the game", "calories left today")}</div>
+        <div className="dials">
+          <div className="dial">
+            <Ring pct={t.cal / Math.max(1, targets.calories)} color={left < 0 ? C.bad : C.cal} size={156} stroke={14}>
+              <div className="bignum dialnum" style={{ color: left < 0 ? C.bad : "#fff" }}>{Math.round(shownLeft).toLocaleString()}</div>
+              <div className="dim tiny">{left < 0 ? "calories over" : "calories left today"}</div>
+            </Ring>
+            <div className="dim tiny dialsub">{t.cal.toLocaleString()} eaten · {targets.calories.toLocaleString()} budget{targets.earned ? ` +${targets.earned}` : ""}</div>
           </div>
-          <div className="right dim tiny">
-            <div>{t.cal.toLocaleString()} eaten</div>
-            <div>{targets.calories.toLocaleString()} budget{targets.earned ? ` +${targets.earned}` : ""}</div>
+          <div className="dial">
+            {t.p >= targets.protein ? (
+              <Ring pct={1} color="#22C55E" size={156} stroke={14}>
+                <div className="bignum dialnum" style={{ color: "#22C55E" }}>✓</div>
+                <div className="tiny" style={{ color: "#22C55E" }}>Protein goal hit</div>
+              </Ring>
+            ) : (
+              <Ring pct={t.p / Math.max(1, targets.protein)} color={C.protein} size={156} stroke={14}>
+                <div className="bignum dialnum">{Math.round(targets.protein - t.p)}g</div>
+                <div className="dim tiny">protein left</div>
+              </Ring>
+            )}
+            <div className="dim tiny dialsub">{Math.round(t.p)} of {targets.protein}g protein</div>
           </div>
-        </div>
-        <div className="fuel">
-          {day.foods.map((f) => <div key={f.id} style={{ width: `${(f.calories / Math.max(targets.calories, t.cal)) * 100}%`, background: MEAL_COLOR[f.meal], boxShadow: `0 0 10px ${MEAL_COLOR[f.meal]}88` }} />)}
-          {t.cal > targets.calories && <div className="overtick" style={{ left: `${(targets.calories / t.cal) * 100}%` }} />}
         </div>
         <div className="bars">
-          <Bar label="Protein" have={t.p} want={targets.protein} color={C.protein} />
           {data.profile?.trackMacros === true && <><Bar label="Carbs" have={t.c} want={targets.carbs} color={C.carbs} /><Bar label="Fat" have={t.ft} want={targets.fat} color={C.fat} /></>}
         </div>
       </div>}
@@ -2583,8 +2592,9 @@ function LogMeal({ data, setData, dayId, onDone, budget, budgetLeft, commit }) {
             <div className="steptitle"><span className="stepnum">✓</span>Added to your {slot.toLowerCase()}</div>
             <div className="sheetitems">{tray.map((f) => <div key={f.id} className="row small"><span>{f.name}</span><span className="mono">{Math.round(f.calories)}</span></div>)}</div>
             <div className="row"><strong>{Math.round(sum.cal)} cal · {Math.round(sum.p)}g protein so far</strong></div>
-            <button className="btn ghost wide" onClick={() => { setAskMore(false); setSrc("new"); setMode(null); setStep(2); }}>Add more to this meal</button>
-            <button className="btn solid wide" onClick={finish}>Log this meal for the day</button>
+            <div className="sheetask">What do you want to do next?</div>
+            <button className="btn sheetdone" onClick={finish}><span className="sheetbig">✓ This meal is done</span><span className="sheetsm">Save it to my day</span></button>
+            <button className="btn sheetmore" onClick={() => { setAskMore(false); setSrc("new"); setMode(null); setStep(2); }}><span className="sheetbig">+ Add another food</span><span className="sheetsm">Keep building this {slot.toLowerCase()}</span></button>
           </div>
         </div>, document.querySelector(".app") || document.body)}
       {step === 1 && <div className="stepbox">
@@ -6374,6 +6384,10 @@ function Shell({ children, theme, top }) {
         .bignum { font-size:40px; font-weight:300; letter-spacing:-.03em; line-height:1; }
         .midnum { font-size:23px; font-weight:400; }
         .hr { font-size:12px; min-width:32px; opacity:.6; }
+        .dials { display:flex; justify-content:space-around; gap:8px; margin-bottom:6px; }
+        .dial { display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0; }
+        .dialnum { font-size:34px !important; }
+        .dialsub { text-align:center; max-width:170px; }
         .fuelhead { display:flex; justify-content:space-between; align-items:flex-end; }
         .fuel { display:flex; height:11px; background:rgba(255,255,255,.09); border-radius:99px; overflow:hidden; margin:14px 0 4px; position:relative; }
         .fuel > div { transition:width .7s cubic-bezier(.22,1,.36,1); }
@@ -6466,8 +6480,14 @@ function Shell({ children, theme, top }) {
         .tabblurb { font-size:14px; opacity:.8; margin-top:3px; }
         .foldhint { font-size:11px; font-weight:500; opacity:.65; }
         .nextstep { border:1px solid rgba(255,255,255,.18); }
-        .mealsheet-wrap { position:fixed; inset:0; z-index:130; background:rgba(0,0,0,.55); display:flex; align-items:flex-end; justify-content:center; }
-        .mealsheet { width:100%; max-width:560px; box-sizing:border-box; padding:18px 16px calc(20px + env(safe-area-inset-bottom)); border-radius:18px 18px 0 0; background:#15171C; color:#F3F4F6; border:1px solid #2E313A; display:flex; flex-direction:column; gap:12px; animation:fadein .2s ease; }
+        .sheetask { font-size:18px; font-weight:800; text-align:center; margin-top:4px; }
+        .app .mealsheet .btn.sheetdone, .app .mealsheet .btn.sheetmore { width:100%; min-height:68px; flex-direction:column; gap:2px; border:0; color:#fff; }
+        .app .mealsheet .btn.sheetdone { background:#1F9D55; }
+        .app .mealsheet .btn.sheetmore { background:#2F6FE4; }
+        .sheetbig { font-size:19px; font-weight:800; }
+        .sheetsm { font-size:14px; opacity:.9; font-weight:500; }
+        .mealsheet-wrap { position:fixed; inset:0; z-index:130; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:20px; }
+        .mealsheet { width:100%; max-width:560px; box-sizing:border-box; padding:20px 18px; border-radius:20px; max-height:86vh; overflow:auto; background:#15171C; color:#F3F4F6; border:1px solid #2E313A; display:flex; flex-direction:column; gap:12px; animation:fadein .2s ease; }
         .sheetitems { max-height:28vh; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
         .dropdown { border:1px solid rgba(255,255,255,.14); border-radius:12px; background:rgba(255,255,255,.04); overflow:hidden; max-height:290px; overflow-y:auto; }
         .dd-head { font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; opacity:.6; padding:8px 12px 4px; }
